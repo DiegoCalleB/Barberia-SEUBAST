@@ -1,1 +1,44 @@
-ewogICJuYW1lIjogImJhcmJlcmlhLXNldWJhc3QiLAogICJwcml2YXRlIjogdHJ1ZSwKICAidmVyc2lvbiI6ICIwLjAuMCIsCiAgInR5cGUiOiAibW9kdWxlIiwKICAic2NyaXB0cyI6IHsKICAgICJkZXYiOiAidHN4IHNlcnZlci50cyIsCiAgICAiYnVpbGQiOiAidml0ZSBidWlsZCIsCiAgICAic3RhcnQiOiAiTk9ERV9FTlY9cHJvZHVjdGlvbiB0c3ggc2VydmVyLnRzIiwKICAgICJwcmV2aWV3IjogInZpdGUgcHJldmlldyIsCiAgICAiY2xlYW4iOiAicm0gLXJmIGRpc3QiLAogICAgImxpbnQiOiAidHNjIC0tbm9FbWl0IiwKICAgICJ0eXBlY2hlY2siOiAidHNjIC0tbm9FbWl0IgogIH0sCiAgImRlcGVuZGVuY2llcyI6IHsKICAgICJAZ29vZ2xlL2dlbmFpIjogIl4xLjI5LjAiLAogICAgIkB0YWlsd2luZGNzcy92aXRlIjogIl40LjEuMTQiLAogICAgIkB0eXBlcy9xcmNvZGUiOiAiXjEuNS42IiwKICAgICJAdml0ZWpzL3BsdWdpbi1yZWFjdCI6ICJeNS4wLjQiLAogICAgImNsc3giOiAiXjIuMS4xIiwKICAgICJkYXRlLWZucyI6ICJeNC4xLjAiLAogICAgImRvdGVudiI6ICJeMTcuMi4zIiwKICAgICJleHByZXNzIjogIl40LjIxLjIiLAogICAgImZpcmViYXNlIjogIl4xMi4xMS4wIiwKICAgICJsdWNpZGUtcmVhY3QiOiAiXjAuNTQ2LjAiLAogICAgIm1vdGlvbiI6ICJeMTIuMjMuMjQiLAogICAgInFyY29kZSI6ICJeMS41LjQiLAogICAgInJlYWN0IjogIl4xOS4wLjAiLAogICAgInJlYWN0LWRvbSI6ICJeMTkuMC4wIiwKICAgICJyZWFjdC1maXJlYmFzZS1ob29rcyI6ICJeNS4xLjEiLAogICAgInRhaWx3aW5kLW1lcmdlIjogIl4zLjUuMCIsCiAgICAidml0ZSI6ICJeNi4yLjAiLAogICAgInp1c3RhbmQiOiAiXjUuMC4xMiIsCiAgICAidHN4IjogIl40LjIxLjAiCiAgfSwKICAiZGV2RGVwZW5kZW5jaWVzIjogewogICAgIkB0eXBlcy9leHByZXNzIjogIl40LjE3LjIxIiwKICAgICJAdHlwZXMvbm9kZSI6ICJeMjIuMTQuMCIsCiAgICAiYXV0b3ByZWZpeGVyIjogIl4xMC40LjIxIiwKICAgICJ0YWlsd2luZGNzcyI6ICJeNC4xLjE0IiwKICAgICJ0eXBlc2NyaXB0IjogIn41LjguMiIsCiAgICAidml0ZSI6ICJeNi4yLjAiCiAgfQp9Cg==
+{
+  "name": "barberia-seubast",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server.ts",
+    "build": "vite build",
+    "start": "NODE_ENV=production tsx server.ts",
+    "preview": "vite preview",
+    "clean": "rm -rf dist",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "^1.29.0",
+    "@tailwindcss/vite": "^4.1.14",
+    "@types/qrcode": "^1.5.6",
+    "@vitejs/plugin-react": "^5.0.4",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.1.0",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "firebase": "^12.11.0",
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-firebase-hooks": "^5.1.1",
+    "tailwind-merge": "^3.5.0",
+    "vite": "^6.2.0",
+    "zustand": "^5.0.12",
+    "tsx": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.14.0",
+    "autoprefixer": "^10.4.21",
+    "tailwindcss": "^4.1.14",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.0"
+  }
+}
