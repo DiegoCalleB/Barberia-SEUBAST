@@ -1,1 +1,29 @@
-IyBCYXJiZXJpYS1TRVVCQVNUCgpXZWIgY29uIGVzdGlsaXN0YSBkZSBJQSBwYXJhIGJhcmJlcsOtYXM6IGVsIGNsaWVudGUgc2UgaGFjZSB1bmEgZm90bywgbGEgSUEgYW5hbGl6YSBzdSByb3N0cm8gKHZpc2FnaXNtbyksIGxlIHJlY29taWVuZGEgY29ydGVzL2JhcmJhIGNvbiBzdSBmaWNoYSB0w6ljbmljYSB5IGdlbmVyYSB1bmEgdmlzdGEgcHJldmlhIGRlbCBsb29rLiBEZXNkZSBhaMOtIHB1ZWRlIHJlc2VydmFyIGVudmlhbmRvIGxhIGZpY2hhIGEgbGEgYmFyYmVyw61hIHBvciBXaGF0c0FwcCBvIGEgdHJhdsOpcyBkZSBGcmVzaGEuCgpJbmNsdXllIHVuIG1vZG8gZGVtbyBCMkIgbWFyY2EgYmxhbmNhOiBsYSBtYXJjYSAobm9tYnJlLCBiYXJyaW8sIGRpcmVjY2nDs24sIFdoYXRzQXBwIHkgbG9nbykgc2UgcHVlZGUgcGVyc29uYWxpemFyIGRlc2RlIGxhIHByb3BpYSBhcHAgbyBwb3IgcGFyw6FtZXRyb3MgZGUgVVJMIChgP3Nob3A94oCmJmJhcnJpbz3igKYmd2E94oCmJmRpcj3igKZgKSwgY29uIHVuIGVzdHVkaW8gZGUgY2FydGVsZXMgUVIgcGFyYSBlbCBsb2NhbCB5IHVuYSBjYWxjdWxhZG9yYSBkZSBST0kgcGFyYSBlbnNlw7FhciBlbCBwcm9kdWN0byBhIG90cmFzIGJhcmJlcsOtYXMuCgojIyBTdGFjawoKUmVhY3QgMTkgKyBUeXBlU2NyaXB0ICsgVml0ZSA2ICsgVGFpbHdpbmQgQ1NTIDQgZW4gZWwgZnJvbnRlbmQsIHNlcnZpZG9yIEV4cHJlc3MgKGBzZXJ2ZXIudHNgKSBxdWUgcHJvdGVnZSBsYSBjbGF2ZSBkZSBHZW1pbmkgeSBleHBvbmUgbGEgQVBJIGRlbCBlc3RpbGlzdGEsIHkgRmlyZWJhc2UgKEF1dGggKyBGaXJlc3RvcmUpIHBhcmEgY3VlbnRhcyB5IGxvb2tzIGd1YXJkYWRvcy4KCiMjIEFycmFucXVlIGVuIGxvY2FsCgpSZXF1aXNpdG9zOiBOb2RlLmpzIDIyKwoKMS4gSW5zdGFsYSBkZXBlbmRlbmNpYXM6IGBucG0gaW5zdGFsbGAKMi4gQ29waWEgYC5lbnYuZXhhbXBsZWAgYSBgLmVudi5sb2NhbGAgeSBwb24gdHUgYEdFTUlOSV9BUElfS0VZYC4KMy4gRGVzYXJyb2xsbzogYG5wbSBydW4gZGV2YCAoc2Vydmlkb3IgY29uIFZpdGUgaW50ZWdyYWRvLCBwdWVydG8gMzAwMCkuCgojIyBQcm9kdWNjacOzbgoKMS4gYG5wbSBydW4gYnVpbGRgIOKAlCBnZW5lcmEgYGRpc3QvYDsgbGEgY29tcHJvYmFjacOzbiBkZSB0aXBvcyB2YSBhcGFydGUgY29uIGBucG0gcnVuIHR5cGVjaGVja2AuCjIuIGBucG0gc3RhcnRgIOKAlCBhcnJhbmNhIGVsIHNlcnZpZG9yIGVuIG1vZG8gcHJvZHVjY2nDs24gKGBOT0RFX0VOVj1wcm9kdWN0aW9uIHRzeCBzZXJ2ZXIudHNgKSBzaXJ2aWVuZG8gYGRpc3QvYC4KMy4gQ29tcHJvYmFjacOzbiBkZSB2aWRhOiBgR0VUIC9hcGkvaGVhbHRoYCDihpIgYHsgIm9rIjogdHJ1ZSwgInNlcnZpY2UiOiAiYmFyYmVyaWEtc2V1YmFzdCIgfWAuCgpWYXJpYWJsZXMgZGUgZW50b3JubzogdmVyIGAuZW52LmV4YW1wbGVgIChgR0VNSU5JX0FQSV9LRVlgIGVzIGxhIMO6bmljYSBpbXByZXNjaW5kaWJsZTsgYEZSRVNIQV9CT09LSU5HX1VSTGAgYWN0aXZhIGVsIGVubGFjZSByZWFsIGRlIHJlc2VydmEgZGUgRnJlc2hhKS4KCiMjIENJCgpHaXRIdWIgQWN0aW9ucyAoYC5naXRodWIvd29ya2Zsb3dzL2NpLnltbGApIGVqZWN1dGEgZW4gY2FkYSBwdXNoIHkgcHVsbCByZXF1ZXN0OiBgbnBtIGNpYCwgYG5wbSBydW4gdHlwZWNoZWNrYCB5IGBucG0gcnVuIGJ1aWxkYC4K
+# Barberia-SEUBAST
+
+Web con estilista de IA para barberías: el cliente se hace una foto, la IA analiza su rostro (visagismo), le recomienda cortes/barba con su ficha técnica y genera una vista previa del look. Desde ahí puede reservar enviando la ficha a la barbería por WhatsApp o a través de Fresha.
+
+Incluye un modo demo B2B marca blanca: la marca (nombre, barrio, dirección, WhatsApp y logo) se puede personalizar desde la propia app o por parámetros de URL (`?shop=…&barrio=…&wa=…&dir=…`), con un estudio de carteles QR para el local y una calculadora de ROI para enseñar el producto a otras barberías.
+
+## Stack
+
+React 19 + TypeScript + Vite 6 + Tailwind CSS 4 en el frontend, servidor Express (`server.ts`) que protege la clave de Gemini y expone la API del estilista, y Firebase (Auth + Firestore) para cuentas y looks guardados.
+
+## Arranque en local
+
+Requisitos: Node.js 22+
+
+1. Instala dependencias: `npm install`
+2. Copia `.env.example` a `.env.local` y pon tu `GEMINI_API_KEY`.
+3. Desarrollo: `npm run dev` (servidor con Vite integrado, puerto 3000).
+
+## Producción
+
+1. `npm run build` — genera `dist/`; la comprobación de tipos va aparte con `npm run typecheck`.
+2. `npm start` — arranca el servidor en modo producción (`NODE_ENV=production tsx server.ts`) sirviendo `dist/`.
+3. Comprobación de vida: `GET /api/health` → `{ "ok": true, "service": "barberia-seubast" }`.
+
+Variables de entorno: ver `.env.example` (`GEMINI_API_KEY` es la única imprescindible; `FRESHA_BOOKING_URL` activa el enlace real de reserva de Fresha).
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) ejecuta en cada push y pull request: `npm ci`, `npm run typecheck` y `npm run build`.
