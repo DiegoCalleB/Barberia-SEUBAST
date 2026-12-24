@@ -48,12 +48,10 @@ import {
   StyleVibe,
   MaintenanceLevel
 } from '../constants';
-import { useAuth } from '../lib/useAuth';
+import { useAuth, signInWithGoogle } from '../lib/useAuth';
 import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
 import type { InstantDemoPresetId, B2BTabId } from './B2BDemoModal';
-import { db, OperationType, handleFirestoreError, auth } from '../lib/firebase';
-import { collection, addDoc, getDocs, query, where, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
-import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { supabase } from '../lib/supabase';
 
 export function AIStylist({
   onBookStyle,
@@ -162,14 +160,27 @@ export function AIStylist({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraFallbackInputRef = useRef<HTMLInputElement>(null);
 
-  // Fetch saved looks from Firestore
+  // Fetch saved looks from Supabase (tabla saved_looks)
   const fetchSavedLooks = async () => {
-    if (!user) return;
+    if (!user || !supabase) return;
     setIsLoadingSaved(true);
     try {
-      const q = query(collection(db, 'saved_looks'), where('uid', '==', user.uid));
-      const querySnapshot = await getDocs(q);
-      const looks = querySnapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
+      const { data, error } = await supabase
+        .from('saved_looks')
+        .select('id, style_id, style_name, category, original_image, generated_image, perspective, created_at')
+        .eq('user_id', user.uid)
+        .order('created_at', { ascending: true });
+      if (error) throw error;
+      const looks = (data ?? []).map(row => ({
+        id: row.id,
+        styleId: row.style_id,
+        styleName: row.style_name,
+        category: row.category,
+        originalImage: row.original_image,
+        generatedImage: row.generated_image,
+        perspective: row.perspective,
+        createdAt: row.created_at,
+      }));
       setSavedLooks(looks);
     } catch {
       // ignore fetch error
@@ -334,8 +345,10 @@ export function AIStylist({
     document.body.removeChild(link);
   };
 
-  // Compress data URL images to JPEG so both originalImage + generatedImage always fit safely under Firestore's 1 MiB document limit
-  const compressDataUrlForFirestore = (dataUrl: string, maxBytes: number = 360_000): Promise<string> => {
+  // Compress data URL images to JPEG so originalImage + generatedImage stay
+  // small: today they are stored as text in saved_looks (Supabase); the move
+  // to Supabase Storage is a later step (see the Fase 4 PR).
+  const compressDataUrlForStorage = (dataUrl: string, maxBytes: number = 360_000): Promise<string> => {
     return new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
@@ -377,14 +390,14 @@ export function AIStylist({
 
   const handleSaveLook = async () => {
     if (!user) {
-      const provider = new GoogleAuthProvider();
       try {
-        await signInWithPopup(auth, provider);
+        await signInWithGoogle();
       } catch {
-        // ignore popup cancel
+        // ignore login cancel
       }
       return;
     }
+    if (!supabase) return;
     if (!selectedOverlay || !image || !activeGeneratedImage) return;
 
     const alreadySaved = savedLooks.find(l => l.styleId === selectedOverlay && l.perspective === perspective);
@@ -397,12 +410,11 @@ export function AIStylist({
     setGenerationError(null);
     try {
       const [compressedOriginal, compressedGenerated] = await Promise.all([
-        compressDataUrlForFirestore(image, 360_000),
-        compressDataUrlForFirestore(activeGeneratedImage, 380_000)
+        compressDataUrlForStorage(image, 360_000),
+        compressDataUrlForStorage(activeGeneratedImage, 380_000)
       ]);
 
       const payload = {
-        uid: user.uid,
         styleId: selectedOverlay,
         styleName: getStyleName(selectedOverlay),
         category: category,
@@ -412,25 +424,38 @@ export function AIStylist({
         createdAt: new Date()
       };
 
-      const docRef = await addDoc(collection(db, 'saved_looks'), {
-        ...payload,
-        createdAt: serverTimestamp()
-      });
+      const { data, error } = await supabase
+        .from('saved_looks')
+        .insert({
+          user_id: user.uid,
+          style_id: payload.styleId,
+          style_name: payload.styleName,
+          category: payload.category,
+          original_image: payload.originalImage,
+          generated_image: payload.generatedImage,
+          perspective: payload.perspective,
+        })
+        .select('id, created_at')
+        .single();
+      if (error) throw error;
 
-      setSavedLooks(prev => [...prev, { id: docRef.id, ...payload }]);
+      setSavedLooks(prev => [...prev, { id: data.id, ...payload, createdAt: data.created_at }]);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'saved_looks');
+      console.error('Supabase: no se pudo guardar el look', err);
+      setGenerationError('No se pudo guardar el look. Inténtalo de nuevo.');
     } finally {
       setIsSavingLook(false);
     }
   };
 
   const handleDeleteLook = async (lookId: string) => {
+    if (!supabase) return;
     try {
-      await deleteDoc(doc(db, 'saved_looks', lookId));
+      const { error } = await supabase.from('saved_looks').delete().eq('id', lookId);
+      if (error) throw error;
       setSavedLooks(prev => prev.filter(look => look.id !== lookId));
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, 'saved_looks');
+      console.error('Supabase: no se pudo borrar el look', err);
     }
   };
 
@@ -2561,9 +2586,8 @@ export function AIStylist({
                   </p>
                   <button
                     onClick={async () => {
-                      const provider = new GoogleAuthProvider();
                       try {
-                        await signInWithPopup(auth, provider);
+                        await signInWithGoogle();
                       } catch (error) {
                         console.error('Login failed', error);
                       }
