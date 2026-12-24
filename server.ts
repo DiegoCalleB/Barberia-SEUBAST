@@ -30,6 +30,11 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
+  // GET /api/health — comprobación de vida para el despliegue (Railway, etc.)
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, service: 'barberia-seubast' });
+  });
+
   // POST /api/stylist/analyze — Motor de Visagismo & Veredicto Barbero Pro
   app.post('/api/stylist/analyze', async (req, res) => {
     try {

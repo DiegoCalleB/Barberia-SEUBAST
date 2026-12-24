@@ -1,20 +1,29 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Barberia-SEUBAST
 
-# Run and deploy your AI Studio app
+Web con estilista de IA para barberías: el cliente se hace una foto, la IA analiza su rostro (visagismo), le recomienda cortes/barba con su ficha técnica y genera una vista previa del look. Desde ahí puede reservar enviando la ficha a la barbería por WhatsApp o a través de Fresha.
 
-This contains everything you need to run your app locally.
+Incluye un modo demo B2B marca blanca: la marca (nombre, barrio, dirección, WhatsApp y logo) se puede personalizar desde la propia app o por parámetros de URL (`?shop=…&barrio=…&wa=…&dir=…`), con un estudio de carteles QR para el local y una calculadora de ROI para enseñar el producto a otras barberías.
 
-View your app in AI Studio: https://ai.studio/apps/afe99fef-24a9-411c-9a55-3a4ef0f89301
+## Stack
 
-## Run Locally
+React 19 + TypeScript + Vite 6 + Tailwind CSS 4 en el frontend, servidor Express (`server.ts`) que protege la clave de Gemini y expone la API del estilista, y Firebase (Auth + Firestore) para cuentas y looks guardados.
 
-**Prerequisites:**  Node.js
+## Arranque en local
 
+Requisitos: Node.js 22+
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+1. Instala dependencias: `npm install`
+2. Copia `.env.example` a `.env.local` y pon tu `GEMINI_API_KEY`.
+3. Desarrollo: `npm run dev` (servidor con Vite integrado, puerto 3000).
+
+## Producción
+
+1. `npm run build` — genera `dist/`; la comprobación de tipos va aparte con `npm run typecheck`.
+2. `npm start` — arranca el servidor en modo producción (`NODE_ENV=production tsx server.ts`) sirviendo `dist/`.
+3. Comprobación de vida: `GET /api/health` → `{ "ok": true, "service": "barberia-seubast" }`.
+
+Variables de entorno: ver `.env.example` (`GEMINI_API_KEY` es la única imprescindible; `FRESHA_BOOKING_URL` activa el enlace real de reserva de Fresha).
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) ejecuta en cada push y pull request: `npm ci`, `npm run typecheck` y `npm run build`.
