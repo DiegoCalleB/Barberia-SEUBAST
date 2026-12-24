@@ -30,127 +30,273 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-  // POST /api/stylist/analyze
+  // POST /api/stylist/analyze — Motor de Visagismo & Veredicto Barbero Pro
   app.post('/api/stylist/analyze', async (req, res) => {
     try {
-      const { imageBase64, category = 'hair' } = req.body;
+      const {
+        imageBase64,
+        category = 'both',
+        ageGroup = 'auto',
+        styleVibe = 'auto',
+        maintenanceLevel = 'medio'
+      } = req.body;
+
       if (!imageBase64 || typeof imageBase64 !== 'string') {
         res.status(400).json({ error: 'imageBase64 is required' });
         return;
       }
 
       const ai = getGenAIClient();
-      const model = 'gemini-3.5-flash';
 
-      const hairPrompt = `
-    Analiza esta foto de un hombre para una barbería premium.
-    Determina su forma de cara (ovalada, cuadrada, redonda, diamante, etc.), su tipo de cabello y su grosor (fino, medio, grueso).
-    Recomienda un producto de fijación ideal según su grosor (ej: polvos voluminizadores para fino, cera mate para medio, pomada fuerte para grueso).
-    Incluye una indicación técnica breve para el barbero (barberTechnicalTip) sobre cómo trabajar sus sienes, coronilla o volumen según su cráneo y facciones.
-    Recomienda 3 estilos de corte de la siguiente lista que mejor le quedarían:
-    - fade: Moderno, limpio, resalta facciones.
-    - classic: Elegante, atemporal, profesional.
-    - crop: Texturizado, oculta entradas, fácil mantenimiento.
-    - mullet: Atrevido, tendencia, mucha personalidad.
-    - buzz: Minimalista, resalta la estructura ósea.
-    - pompadour: Volumen clásico, audaz.
-    - mohawk: Cresta moderna, rebelde.
-    - top-knot: Moño superior, urbano.
-    - slick-back: Peinado atrás, elegante.
-  `;
+      const profileContext = `
+PERFIL DEL CLIENTE:
+- Franja de edad indicada: ${ageGroup === 'auto' ? 'Estímala visualmente en una de estas franjas: 16–25, 26–39, 40–54, 55+' : `${ageGroup} años`}
+- Estilo personal deseado: ${styleVibe === 'auto' ? 'El que mejor potencie su imagen natural' : styleVibe}
+- Mantenimiento diario deseado: ${maintenanceLevel} (bajo = <2 min, medio = 5 min, alto = peinado elaborado)
+`;
 
-      const beardPrompt = `
-    Analiza esta foto de un hombre para una barbería premium.
-    Determina su forma de cara (ovalada, cuadrada, redonda, diamante, etc.) y su densidad de barba si es visible.
-    Incluye una indicación técnica breve para el barbero (barberTechnicalTip) sobre a qué altura trazar la línea del pómulo y del cuello para favorecer su mandíbula.
-    Recomienda 3 estilos de barba de la siguiente lista que mejor le quedarían:
-    - beard-short: Barba de 3 días sombreada, pulida, define mandíbula.
-    - beard-corporate: Barba completa, recortada, profesional.
-    - beard-viking: Barba larga, robusta, con carácter.
-    - beard-goatee: Perilla clásica, centra atención en barbilla.
-    - beard-balbo: Sin patillas, bigote flotante, sofisticado.
-    - beard-van-dyke: Bigote y perilla puntiaguda, artístico.
-    - beard-mutton-chops: Patillas anchas, retro potente.
-    - beard-garibaldi: Ancha y redondeada, natural.
-  `;
+      const catalogHair = `
+CATÁLOGO EXACTO DE CABELLO TOP MADRID (usa solo estos IDs):
+- taper-fade: Low Taper Fade (#1 más pedido en Madrid, degradado limpio solo en patillas y nuca, 16-54 años)
+- fade: Low / Mid Fade Clásico (el degradado madrileño por excelencia en laterales y nuca, 16-54 años)
+- crop: French Crop / César (flequillo corto texturizado mate, ideal para disimular entradas y mantenimiento rápido, 16-54 años)
+- drop-fade: Drop Fade + Textura (degradado con caída curva detrás de la oreja y textura rizada/esponjada arriba, 16-39 años)
+- side-part: Ejecutivo / Raya Lateral (top Barrio de Salamanca y Chamberí, pulido y profesional, 26-55+ años)
+- mullet: Modern Mullet / Shaggy (estrella urbana en Malasaña y Centro, textura frontal y caída larga en nuca, 16-39 años)
+- burst-fade: Burst Fade / Mohicano Corto (degradado semicircular alrededor de la oreja con franja central ancha, 16-39 años)
+- classic: Clásico Español a Tijera (estilo Old Money Madrid 100% tijera sin rapados, 26-55+ años)
+- quiff: Tupé Texturizado / Quiff (volumen frontal despeinado mate que alarga rostros redondos/cuadrados, 16-54 años)
+- buzz: Buzz Cut + Skin Fade (rapado minimalista con degradado limpio, mantenimiento cero, todas las edades)
+- textured-fringe: Flequillo Largo en Capas (cabello medio a tijera con flequillo en diagonal, 16-39 años)
+- pompadour: Pompadour / Tupé Clásico (volumen clásico estructurado con degradado lateral, 26-54 años)
+- slick-back: Undercut / Slick Back (peinado hacia atrás pulido para eventos y ejecutivos, 26-55+ años)
+- flow: Media Melena / Flow Capas (media melena natural en capas largas detrás de las orejas, 16-54 años)
+`;
 
-      const bothPrompt = `
-    Analiza esta foto de un hombre para una barbería premium.
-    Determina su forma de cara, tipo de cabello, grosor del cabello y densidad de barba.
-    Recomienda un producto de fijación ideal según su grosor.
-    Incluye una indicación técnica breve para el barbero (barberTechnicalTip) sobre cómo conectar la transición entre patilla, degradado y barba para equilibrar sus facciones.
-    Recomienda un "Look Completo" combinando un corte de pelo y un estilo de barba de estas listas exactas:
-    Pelo: [fade, classic, crop, mullet, buzz, pompadour, mohawk, top-knot, slick-back]
-    Barba: [beard-short, beard-corporate, beard-viking, beard-goatee, beard-balbo, beard-van-dyke, beard-mutton-chops, beard-garibaldi]
-    
-    Proporciona 3 combinaciones ganadoras usando el formato exacto 'hairId+beardId' (ej: fade+beard-short, classic+beard-corporate).
-  `;
+      const catalogBeard = `
+CATÁLOGO EXACTO DE BARBA TOP MADRID (usa solo estos IDs):
+- beard-short: Barba 3 Días «El Madrileño» (#1 en Madrid, sombreado 3-4mm perfilado a navaja, marca mandíbula, todas las edades)
+- beard-boxed: Barba Corta Degradada / Boxed (tupida 8-10mm, patilla degradada y geometría limpia, 16-54 años)
+- beard-chevron: Beardstache (Bigote Chevron + Sombra de 2 días, tendencia top en Malasaña y Chamberí, 16-54 años)
+- beard-corporate: Barba Media / Ejecutiva (llena 12-18mm y formal, top Salamanca, 26-55+ años)
+- beard-vandyke: Van Dyke Moderno / Degradado (bigote y mentón marcados con mejillas rebajadas para afilar rostro, 26-54 años)
+- beard-clean-shave: Sin Barba / Afeitado Clásico (rostro despejado a toalla caliente, rejuvenecedor, todas las edades)
+- beard-goatee: Perilla / Candado Ejecutivo (enmarca mentón y bigote con mejillas limpias, 26-55+ años)
+- beard-balbo: Barba Ancla / Balbo (sin patillas, ideal si hay poca densidad en mejillas, 26-54 años)
+- beard-viking: Barba Larga / Esculpida (robusta y cuadrada a tijera con patilla degradada, 26-54 años)
+`;
+
+      const formatRule =
+        category === 'hair'
+          ? `Devuelve exactamente 3 recomendaciones usando SOLO IDs del catálogo de CABELLO.`
+          : category === 'beard'
+            ? `Devuelve exactamente 3 recomendaciones usando SOLO IDs del catálogo de BARBA.`
+            : `Devuelve exactamente 3 combinaciones usando el formato EXACTO 'hairId+beardId' (por ejemplo: 'taper-fade+beard-short', 'side-part+beard-boxed' o 'crop+beard-chevron').`;
 
       const prompt = `
-    ${category === 'hair' ? hairPrompt : category === 'beard' ? beardPrompt : bothPrompt}
+Eres el Maestro Barbero Pro y Visagista Jefe en Madrid (especialista en tendencias de Salamanca, Chamberí, Malasaña y barbería clásica española).
+Analiza la foto del cliente y su perfil para dar el veredicto más certero, BREVE y CONCISO posible.
 
-    Responde ÚNICAMENTE en formato JSON con la siguiente estructura:
-    {
-      "faceShape": "string",
-      "hairType": "string (tipo de pelo)",
-      "hairThickness": "string (fino, medio, grueso)",
-      "stylingProduct": "string (producto recomendado)",
-      "beardDensity": "string (opcional, densidad de barba)",
-      "barberTechnicalTip": "string (nota técnica precisa para el barbero sobre ángulos, sienes o mandíbula)",
-      "recommendations": [
-        { "styleId": "string (si es 'both', usa el formato 'hairId+beardId')", "reason": "string (por qué favorece a su rostro en español)" }
-      ],
-      "advice": "string (consejo general de estilo en español usando nombres naturales como 'Degradado', 'Corte Clásico a Tijera', 'Barba de 3 Días', etc.)"
-    }
-  `;
+${profileContext}
+${catalogHair}
+${catalogBeard}
+
+REGLAS DE ORO DE BREVEDAD Y CALIDAD:
+1. SÉ DIRECTO, CONCISO Y PROFESIONAL. Nada de rodeos ni párrafos largos.
+2. Ten muy en cuenta la franja de edad, la forma del rostro (ovalada, cuadrada, redonda, diamante, alargada, triangular), la línea frontal/entradas, el grosor del cabello y la densidad de barba.
+3. En "proVerdict":
+   - "headline": 1 sola frase potente (máx. 14 palabras) resumiendo el look ganador y el efecto principal que logra.
+   - "whyFaceShape": 1 frase breve (máx. 20 palabras) explicando por qué ese corte y/o barba equilibra su forma de cara.
+   - "whyStyleAndAge": 1 frase breve (máx. 20 palabras) explicando por qué encaja con su edad y estilo personal.
+   - "whyMaintenance": 1 frase breve (máx. 18 palabras) sobre facilidad diaria y producto clave.
+4. En "recommendations":
+   - ${formatRule}
+   - Orden exacto de etiquetas ("tag"):
+     1º: "Recomendación Maestra" (la opción #1 absoluta para él)
+     2º: "Alternativa Clásica" (opción más sobria/conservadora)
+     3º: "Opción Tendencia" (opción más actual/atrevida acorde a su edad)
+   - Cada "reason" debe tener MÁXIMO 15 palabras, explicando el beneficio directo.
+5. En "recommendedExtras": sugiere de 0 a 2 IDs reales de extras de barbería SOLO si le aportan valor visible a su caso: ['eyebrow-sculpt', 'gray-camouflage-hair', 'gray-camouflage-beard', 'black-mask', 'facial-wax', 'spa-wash'].
+6. En "barberTechnicalTip": 1 frase técnica directa para el barbero en el sillón (sienes, coronilla, altura del degradado o línea de mejilla).
+
+Responde ÚNICAMENTE en JSON válido siguiendo el esquema proporcionado.
+`;
 
       const base64Data = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
       const mimeType = imageBase64.match(/^data:(image\/[a-zA-Z0-9.\-]+);base64,/)?.[1] || 'image/jpeg';
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: [
-          {
-            parts: [
-              { inlineData: { data: base64Data, mimeType } },
-              { text: prompt }
-            ]
-          }
-        ],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          faceShape: { type: Type.STRING },
+          hairType: { type: Type.STRING },
+          hairThickness: { type: Type.STRING },
+          stylingProduct: { type: Type.STRING },
+          beardDensity: { type: Type.STRING },
+          estimatedAgeRange: { type: Type.STRING },
+          barberTechnicalTip: { type: Type.STRING },
+          proVerdict: {
             type: Type.OBJECT,
             properties: {
-              faceShape: { type: Type.STRING },
-              hairType: { type: Type.STRING },
-              hairThickness: { type: Type.STRING },
-              stylingProduct: { type: Type.STRING },
-              beardDensity: { type: Type.STRING },
-              barberTechnicalTip: { type: Type.STRING },
-              recommendations: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    styleId: { type: Type.STRING },
-                    reason: { type: Type.STRING }
-                  },
-                  required: ['styleId', 'reason']
-                }
-              },
-              advice: { type: Type.STRING }
+              headline: { type: Type.STRING },
+              whyFaceShape: { type: Type.STRING },
+              whyStyleAndAge: { type: Type.STRING },
+              whyMaintenance: { type: Type.STRING }
             },
-            required: ['faceShape', 'hairType', 'recommendations', 'advice']
-          }
-        }
-      });
+            required: ['headline', 'whyFaceShape', 'whyStyleAndAge', 'whyMaintenance']
+          },
+          recommendedExtras: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING }
+          },
+          recommendations: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                styleId: { type: Type.STRING },
+                tag: { type: Type.STRING },
+                reason: { type: Type.STRING }
+              },
+              required: ['styleId', 'tag', 'reason']
+            }
+          },
+          advice: { type: Type.STRING }
+        },
+        required: ['faceShape', 'hairType', 'proVerdict', 'recommendations', 'advice']
+      };
 
-      const parsed = JSON.parse(response.text || '{}');
+      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.5-flash'];
+      let responseText: string | undefined;
+      let lastError: any;
+
+      for (const modelName of modelsToTry) {
+        try {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                parts: [
+                  { inlineData: { data: base64Data, mimeType } },
+                  { text: prompt }
+                ]
+              }
+            ],
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema
+            }
+          });
+          responseText = response.text;
+          if (responseText) break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (!responseText) {
+        throw lastError || new Error('No se recibió respuesta del motor de visagismo.');
+      }
+
+      const parsed = JSON.parse(responseText);
       res.json(parsed);
     } catch (error: any) {
       res.status(500).json({
         error: error?.message || 'Error al analizar la imagen en el servidor.'
+      });
+    }
+  });
+
+  // POST /api/stylist/analyze-reference — Extrae receta técnica y prompt de una foto de referencia (Instagram/Pinterest)
+  app.post('/api/stylist/analyze-reference', async (req, res) => {
+    try {
+      const { referenceImageBase64 } = req.body;
+      if (!referenceImageBase64 || typeof referenceImageBase64 !== 'string') {
+        res.status(400).json({ error: 'referenceImageBase64 is required' });
+        return;
+      }
+
+      const ai = getGenAIClient();
+      const base64Data = referenceImageBase64.includes(',')
+        ? referenceImageBase64.split(',')[1]
+        : referenceImageBase64;
+      const mimeType =
+        referenceImageBase64.match(/^data:(image\/[a-zA-Z0-9.\-]+);base64,/)?.[1] || 'image/jpeg';
+
+      const prompt = `
+Eres el Maestro Barbero Jefe de SEUBAST. El cliente ha traído esta FOTO DE REFERENCIA de un corte de pelo y/o barba que quiere probarse.
+Analiza el estilo de cabello y/o barba que aparece en la imagen y devuelve:
+1. "styleName": Nombre comercial corto y atractivo en español (ej. "Low Taper con Textura Spiky", "Mullet Moderno & Barba 3 Días").
+2. "category": 'hair' si destaca solo el corte de pelo, 'beard' si es solo barba, o 'both' si ambos son protagonistas.
+3. "summary": 1 frase concisa en español (máx. 16 palabras) describiendo la clave visual de este estilo.
+4. "aiPrompt": Descripción visual precisa en INGLÉS de cómo es este corte de pelo y/o barba (largo arriba, textura, tipo de degradado lateral, forma de barba) para aplicarlo sobre otro retrato. NO describas los rasgos faciales ni la piel ni la ropa de la persona de la foto, SOLO el cabello y la barba.
+5. "barberRecipe":
+   - "clipperGuard": Números de peine de máquina y tipo de degradado en laterales/nuca (y barba si aplica).
+   - "scissorWork": Largo en centímetros y técnica de tijera en la zona superior.
+   - "contours": Acabado de patillas, frente, nuca o líneas de mejilla/cuello.
+   - "maintenanceDays": Frecuencia ideal de retoque (ej. "Cada 15–20 días").
+6. "recommendedProductId": Elige UNO de estos IDs exactos: ['cera-mate', 'polvos-volumen', 'pomada-fuerte', 'aceite-barba', 'aftershave-balm', 'peine-sandalo'].
+
+Responde ÚNICAMENTE en JSON válido siguiendo el esquema.`;
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          styleName: { type: Type.STRING },
+          category: { type: Type.STRING },
+          summary: { type: Type.STRING },
+          aiPrompt: { type: Type.STRING },
+          recommendedProductId: { type: Type.STRING },
+          barberRecipe: {
+            type: Type.OBJECT,
+            properties: {
+              clipperGuard: { type: Type.STRING },
+              scissorWork: { type: Type.STRING },
+              contours: { type: Type.STRING },
+              maintenanceDays: { type: Type.STRING }
+            },
+            required: ['clipperGuard', 'scissorWork', 'contours', 'maintenanceDays']
+          }
+        },
+        required: ['styleName', 'category', 'summary', 'aiPrompt', 'recommendedProductId', 'barberRecipe']
+      };
+
+      const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.5-flash'];
+      let responseText: string | undefined;
+      let lastError: any;
+
+      for (const modelName of modelsToTry) {
+        try {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                parts: [
+                  { inlineData: { data: base64Data, mimeType } },
+                  { text: prompt }
+                ]
+              }
+            ],
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema
+            }
+          });
+          responseText = response.text;
+          if (responseText) break;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (!responseText) {
+        throw lastError || new Error('No se pudo analizar la foto de referencia.');
+      }
+
+      res.json(JSON.parse(responseText));
+    } catch (error: any) {
+      res.status(500).json({
+        error: error?.message || 'Error al analizar la foto de referencia.'
       });
     }
   });
@@ -164,7 +310,10 @@ async function startServer() {
         category = 'hair',
         customInstructions = '',
         styleInstruction = '',
-        perspective = 'front'
+        perspective = 'front',
+        aspectRatio = '3:4',
+        growthStage = 'fresh',
+        referenceImageBase64
       } = req.body;
 
       if (!imageBase64 || typeof imageBase64 !== 'string' || !styleName) {
@@ -174,74 +323,131 @@ async function startServer() {
 
       const ai = getGenAIClient();
       const model = 'gemini-2.5-flash-image';
+      const validRatios = ['1:1', '3:4', '4:3', '9:16', '16:9'];
+      const safeAspectRatio = validRatios.includes(aspectRatio) ? aspectRatio : '3:4';
 
-      let baseTask = '';
+      const identityLockRules = `STRICT BIOMETRIC IDENTITY LOCK (CRITICAL):
+- This is a localized photo retouching edit on the FIRST input photo (the client), NOT a new portrait generation.
+- Keep the EXACT SAME person from the first photo: do NOT change their face shape, eyes, eyelids, gaze, eyebrows, nose, lips, cheekbones, skin texture, age, wrinkles, expression, head size, or head position.
+- Keep the EXACT SAME camera framing, crop, zoom level, lighting, color grading, clothing, and original background pixel-for-pixel.
+- Do NOT beautify, smooth, age, de-age, or replace the person's face.`;
+
+      let editScope = '';
       if (category === 'hair') {
-        baseTask = `Edit the hair in this portrait photo to give the person a ${styleName} hairstyle. Keep their facial hair, face, lighting, and background intact.`;
+        editScope = `ONLY edit the scalp hair on the head to apply this haircut: "${styleName}". Leave the entire face, eyes, eyebrows, nose, mouth, existing facial hair/beard, clothing, and background 100% untouched.`;
       } else if (category === 'beard') {
-        baseTask = `Edit the facial hair in this portrait photo to give the person a ${styleName} beard style. Keep their current hairstyle, face, lighting, and background intact.`;
+        editScope = `ONLY edit the facial hair (beard/mustache area on jawline, chin, cheeks, upper lip) to apply this style: "${styleName}". Leave the scalp hair, eyes, eyebrows, nose, upper face, clothing, and background 100% untouched.`;
       } else {
-        baseTask = `Edit the hair and facial hair in this portrait photo to give the person a ${styleName} hairstyle and beard combination. Keep their face, lighting, and background intact.`;
+        editScope = `ONLY edit the scalp hair and the facial hair to apply this combination: "${styleName}". Keep the central face (eyes, eyebrows, nose, forehead skin, lips, expression), head proportions, clothing, and original background 100% untouched.`;
+      }
+
+      let growthPrompt = '';
+      if (growthStage === '2weeks') {
+        growthPrompt = `HAIR & BEARD REGROWTH SIMULATION (+2 WEEKS AFTER BARBERSHOP): Show how this "${styleName}" look appears after 14 days of natural hair growth (~5-6mm longer). The side fade is softer and slightly grown in around the temples and nape, top hair has slightly fuller natural volume, and beard cheek/neck contours show subtle 2-week natural softness.`;
+      } else if (growthStage === '4weeks') {
+        growthPrompt = `HAIR & BEARD REGROWTH SIMULATION (+4 WEEKS AFTER BARBERSHOP): Show how this "${styleName}" look appears after 28 days of natural growth (~12mm longer) needing a barbershop touch-up. The fade on the sides and temples has grown out into fuller short hair, top hair is visibly longer and thicker, and the beard is fuller with grown-out contours.`;
       }
 
       let perspectivePrompt = '';
       if (perspective === 'side') {
-        perspectivePrompt = `Show the hairstyle and beard from a natural side profile angle while preserving the same person and lighting.`;
+        perspectivePrompt = `Show this exact same person from a natural side-profile view so the side haircut fade and beard line are clearly visible, keeping identical facial likeness, clothing, and room lighting.`;
       } else if (perspective === 'back') {
-        perspectivePrompt = `Show the back view of the head and neck to display the rear haircut fade and neckline clearly.`;
+        perspectivePrompt = `Show the back of this exact same person's head and neck so the rear haircut taper and neckline are clearly visible, keeping identical hair color, texture, clothing, and room lighting.`;
       } else {
-        perspectivePrompt = `Keep the exact same front portrait pose, facial identity, skin tone, clothing, and background.`;
+        perspectivePrompt = `Maintain exact pixel-aligned front framing with the original photograph so a before/after slider aligns seamlessly.`;
       }
 
-      // Sanitize instructions that might contain words like "navaja", "afeitados a cero", "skin" that can trigger false-positive IMAGE_OTHER filters
       const safeDetails = `${styleInstruction} ${customInstructions}`
         .replace(/navaja/gi, 'acabado limpio')
         .replace(/afeitados?\s+a\s+cero/gi, 'muy corto y pulido')
         .replace(/skin\s+fade/gi, 'clean gradient fade')
         .trim();
 
-      const primaryPrompt = `${baseTask}
-${safeDetails ? `Styling details: ${safeDetails}` : ''}
-${perspectivePrompt}
-Return the edited portrait image.`;
+      const referenceNote = referenceImageBase64
+        ? `A second reference photo is provided ONLY as a hairstyle/beard style guide. Transfer ONLY the haircut/beard style onto the person in the FIRST photo while preserving 100% of the first person's face, skin, head position, and background.`
+        : '';
 
-      const fallbackPrompt = `Virtual barbershop hairstyle preview: edit only the ${
-        category === 'beard' ? 'beard' : category === 'hair' ? 'hairstyle' : 'hairstyle and beard'
-      } in this portrait to a clean, professional "${styleName}" style. Keep the person's face, expression, clothing, and background unchanged.`;
+      const primaryPrompt = `${identityLockRules}
+
+TASK:
+${editScope}
+${referenceNote}
+${safeDetails ? `Styling instructions: ${safeDetails}` : ''}
+${growthPrompt}
+${perspectivePrompt}
+Output ONLY the edited photograph of the person in the first image.`;
+
+      const fallbackPrompt = `Photo retouching task: edit ONLY the ${
+        category === 'beard' ? 'facial hair/beard' : category === 'hair' ? 'scalp haircut' : 'scalp haircut and beard'
+      } in this exact photograph to "${styleName}"${
+        growthStage === '2weeks'
+          ? ' with 2 weeks of natural hair regrowth'
+          : growthStage === '4weeks'
+            ? ' with 4 weeks of natural grown-out hair regrowth'
+            : ''
+      }. Preserve the exact same person's face, eyes, nose, skin, expression, head position, clothing, lighting, and background completely unchanged.`;
 
       const base64Data = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
       const mimeType = imageBase64.match(/^data:(image\/[a-zA-Z0-9.\-]+);base64,/)?.[1] || 'image/jpeg';
 
-      const promptsToTry = [primaryPrompt, fallbackPrompt];
+      const refBase64Data =
+        referenceImageBase64 && typeof referenceImageBase64 === 'string'
+          ? referenceImageBase64.includes(',')
+            ? referenceImageBase64.split(',')[1]
+            : referenceImageBase64
+          : null;
+      const refMimeType =
+        referenceImageBase64 && typeof referenceImageBase64 === 'string'
+          ? referenceImageBase64.match(/^data:(image\/[a-zA-Z0-9.\-]+);base64,/)?.[1] || 'image/jpeg'
+          : 'image/jpeg';
+
+      const attempts: Array<{ prompt: string; useAspectConfig: boolean; includeRefImage: boolean }> = [
+        { prompt: primaryPrompt, useAspectConfig: true, includeRefImage: Boolean(refBase64Data) },
+        { prompt: fallbackPrompt, useAspectConfig: false, includeRefImage: false }
+      ];
       let lastFinishReason = '';
 
-      for (const promptText of promptsToTry) {
-        const response = await ai.models.generateContent({
-          model,
-          contents: [
-            {
-              parts: [
-                { inlineData: { data: base64Data, mimeType } },
-                { text: promptText }
-              ]
-            }
-          ]
-        });
-
-        const candidate = response.candidates?.[0];
-        const parts = candidate?.content?.parts || [];
-
-        for (const part of parts) {
-          if (part.inlineData?.data) {
-            res.json({
-              imageUrl: `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`
-            });
-            return;
+      for (const attempt of attempts) {
+        try {
+          const contentParts: any[] = [{ inlineData: { data: base64Data, mimeType } }];
+          if (attempt.includeRefImage && refBase64Data) {
+            contentParts.push({ inlineData: { data: refBase64Data, mimeType: refMimeType } });
           }
-        }
+          contentParts.push({ text: attempt.prompt });
 
-        if (candidate?.finishReason) {
-          lastFinishReason = candidate.finishReason;
+          const response = await ai.models.generateContent({
+            model,
+            contents: [{ parts: contentParts }],
+            ...(attempt.useAspectConfig
+              ? {
+                  config: {
+                    imageConfig: {
+                      aspectRatio: safeAspectRatio
+                    }
+                  }
+                }
+              : {})
+          });
+
+          const candidate = response.candidates?.[0];
+          const parts = candidate?.content?.parts || [];
+
+          for (const part of parts) {
+            if (part.inlineData?.data) {
+              res.json({
+                imageUrl: `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`
+              });
+              return;
+            }
+          }
+
+          if (candidate?.finishReason) {
+            lastFinishReason = candidate.finishReason;
+          }
+        } catch (attemptErr: any) {
+          if (!attempt.useAspectConfig) {
+            throw attemptErr;
+          }
         }
       }
 
@@ -279,6 +485,7 @@ Return the edited portrait image.`;
         serviceName,
         styleName,
         styleRecipe,
+        selectedExtras = [],
         barberName,
         dateFormatted,
         timeSlot,
@@ -292,9 +499,14 @@ Return the edited portrait image.`;
         process.env.VITE_FRESHA_URL ||
         'https://www.fresha.com/es';
 
+      const extrasText = Array.isArray(selectedExtras) && selectedExtras.length > 0
+        ? `Extras: ${selectedExtras.join(', ')}`
+        : null;
+
       const bookingSummary = [
         `Reserva SEUBAST: ${serviceName || 'Servicio de Barbería'}`,
         styleName ? `Estilo: ${styleName}` : null,
+        extrasText,
         styleRecipe ? `Ficha Técnica: ${styleRecipe}` : null,
         barberName ? `Barbero preferido: ${barberName}` : null,
         dateFormatted && timeSlot ? `Horario solicitado: ${dateFormatted} a las ${timeSlot}` : null,
@@ -311,7 +523,6 @@ Return the edited portrait image.`;
         referenceCode: `SB-${Math.random().toString(36).substring(2, 7).toUpperCase()}`
       });
     } catch (error: any) {
-      console.error('Server error in /api/fresha/booking-intent:', error);
       res.status(500).json({
         error: error?.message || 'Error al preparar la conexión con Fresha.'
       });

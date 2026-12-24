@@ -13,14 +13,17 @@ import {
   Copy,
   Check,
   Settings,
-  FileText
+  FileText,
+  MessageCircle
 } from 'lucide-react';
-import { SERVICES, SUBSCRIPTIONS, HAIRCUT_STYLES, BEARD_STYLES, COMBINED_STYLES } from '../constants';
+import { SERVICES, SUBSCRIPTIONS, HAIRCUT_STYLES, BEARD_STYLES, COMBINED_STYLES, BARBER_EXTRAS } from '../constants';
+import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
 
 interface BookingModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialStyleId?: string | null;
+  initialExtraIds?: string[];
   initialBarberId?: string | null;
 }
 
@@ -38,16 +41,33 @@ export const BARBERS = [
 const FRESHA_STORAGE_KEY = 'seubast_fresha_booking_url';
 const DEFAULT_FRESHA_URL = 'https://www.fresha.com/es';
 
-export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId }: BookingModalProps) {
+export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds = [], initialBarberId }: BookingModalProps) {
+  const { shopName, shopWhatsapp } = useBrandStore();
   const [step, setStep] = useState<Step>('select-service');
   const [tab, setTab] = useState<'services' | 'subscriptions'>('services');
   const [styleCategory, setStyleCategory] = useState<'hair' | 'beard' | 'combined'>('hair');
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [selectedStyle, setSelectedStyle] = useState<any>(null);
+  const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [selectedBarber, setSelectedBarber] = useState<any>(null);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [formData, setFormData] = useState({ name: '', email: '', phone: '' });
+
+  const toggleExtra = (id: string) => {
+    setSelectedExtraIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
+  };
+
+  const activeExtras = useMemo(
+    () => BARBER_EXTRAS.filter(extra => selectedExtraIds.includes(extra.id)),
+    [selectedExtraIds]
+  );
+
+  const totalEstimatedPrice = useMemo(() => {
+    const basePrice = Number(selectedStyle?.price ?? selectedItem?.price ?? 0);
+    const extrasPrice = activeExtras.reduce((sum, extra) => sum + extra.price, 0);
+    return basePrice + extrasPrice;
+  }, [selectedStyle, selectedItem, activeExtras]);
 
   // Fresha Connection State
   const [freshaUrl, setFreshaUrl] = useState<string>(() => {
@@ -119,6 +139,20 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
           HAIRCUT_STYLES.find(s => s.id === initialStyleId) ||
           BEARD_STYLES.find(s => s.id === initialStyleId);
 
+        let customRefCat: 'hair' | 'beard' | 'combined' | null = null;
+        if (!foundStyle && initialStyleId === 'custom-reference') {
+          try {
+            const raw = localStorage.getItem('seubast_custom_reference_style');
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              foundStyle = parsed;
+              customRefCat = parsed.category === 'both' ? 'combined' : (parsed.category || 'combined');
+            }
+          } catch {
+            // ignore parse error
+          }
+        }
+
         if (!foundStyle && initialStyleId.includes('+')) {
           const [hairId, beardId] = initialStyleId.split('+');
           const part1 = HAIRCUT_STYLES.find(s => s.id === hairId);
@@ -136,18 +170,20 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
           }
         }
 
-        const serviceId = initialStyleId.includes('+')
-          ? 'corte-arreglo-barba-tradicional'
-          : HAIRCUT_STYLES.some(s => s.id === initialStyleId)
-            ? 'corte-pelo'
-            : 'perfilado-barba-maquina';
+        const serviceId = customRefCat
+          ? (customRefCat === 'combined' ? 'corte-arreglo-barba-tradicional' : customRefCat === 'hair' ? 'corte-pelo' : 'perfilado-barba-maquina')
+          : initialStyleId.includes('+')
+            ? 'corte-arreglo-barba-tradicional'
+            : HAIRCUT_STYLES.some(s => s.id === initialStyleId)
+              ? 'corte-pelo'
+              : 'perfilado-barba-maquina';
         const service = SERVICES.find(s => s.id === serviceId);
 
-        const cat = initialStyleId.includes('+')
+        const cat = customRefCat || (initialStyleId.includes('+')
           ? 'combined'
           : HAIRCUT_STYLES.some(s => s.id === initialStyleId)
             ? 'hair'
-            : 'beard';
+            : 'beard');
         setStyleCategory(cat);
         setSelectedItem(service || null);
         setSelectedStyle(foundStyle || null);
@@ -158,6 +194,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
         setSelectedStyle(null);
       }
 
+      setSelectedExtraIds(initialExtraIds || []);
       setSelectedDate(null);
       setSelectedTime(null);
       setFormData({ name: '', email: '', phone: '' });
@@ -168,7 +205,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
     return () => {
       document.body.style.overflow = 'unset';
     };
-  }, [isOpen, initialStyleId, initialBarberId]);
+  }, [isOpen, initialStyleId, initialExtraIds, initialBarberId]);
 
   const availableDays = useMemo(() => {
     const days = [];
@@ -221,7 +258,8 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
       ? selectedDate.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
       : '';
     const styleRecipe = getSelectedStyleRecipeText(selectedStyle);
-    const estimatedPrice = Math.round(selectedStyle?.price ?? selectedItem?.price ?? 0);
+    const estimatedPrice = Number(totalEstimatedPrice.toFixed(2));
+    const selectedExtrasNames = activeExtras.map(e => `${e.name} (+${e.price}€)`);
 
     try {
       const response = await fetch('/api/fresha/booking-intent', {
@@ -234,6 +272,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
           serviceName: selectedItem?.name,
           styleName: selectedStyle?.name,
           styleRecipe,
+          selectedExtras: selectedExtrasNames,
           barberName: selectedBarber?.name,
           dateFormatted,
           timeSlot: selectedTime,
@@ -245,7 +284,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
       const data = await response.json();
       const summaryText =
         data.bookingSummary ||
-        `Estilo: ${selectedStyle?.name || selectedItem?.name} | Barbero: ${selectedBarber?.name} | ${styleRecipe}`;
+        `Estilo: ${selectedStyle?.name || selectedItem?.name}${selectedExtrasNames.length ? ` | Extras: ${selectedExtrasNames.join(', ')}` : ''} | Barbero: ${selectedBarber?.name} | ${styleRecipe}`;
 
       setFreshaPayload({
         freshaUrl: data.freshaUrl || freshaUrl,
@@ -579,12 +618,20 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
                             : 'border-outline-variant/10 hover:border-primary/50'
                         }`}
                       >
-                        <div className="h-32 w-full relative">
-                          <div className="absolute inset-0 bg-gradient-to-t from-background to-transparent z-10" />
+                        <div className="h-44 w-full relative overflow-hidden bg-black">
+                          <div className="absolute inset-0 bg-gradient-to-t from-background/90 via-transparent to-transparent z-10" />
                           <img
                             src={style.image}
                             alt={style.name}
-                            className="w-full h-full object-cover"
+                            className={`w-full h-full object-cover ${
+                              style.id === 'flow'
+                                ? 'object-[50%_6%] scale-[2.1] origin-top'
+                                : style.id === 'beard-clean-shave'
+                                  ? 'object-[50%_35%]'
+                                  : styleCategory === 'beard'
+                                    ? 'object-[50%_65%]'
+                                    : 'object-top'
+                            }`}
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -766,6 +813,11 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
                           )}
                         </>
                       )}
+                      {activeExtras.length > 0 && (
+                        <p className="text-on-surface">
+                          <strong>Extras incluidos:</strong> {activeExtras.map(e => `${e.name} (+${e.price}€)`).join(' · ')}
+                        </p>
+                      )}
                       <p className="text-on-surface-variant">
                         <strong>Barbero:</strong> {selectedBarber?.name} ·{' '}
                         {selectedDate?.toLocaleDateString('es-ES', {
@@ -775,6 +827,35 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
                         })}{' '}
                         a las {selectedTime}
                       </p>
+                    </div>
+                  </div>
+
+                  {/* Quick Extra Add-ons inside Details Step */}
+                  <div className="space-y-2.5">
+                    <span className="block font-label uppercase tracking-widest text-[10px] text-primary font-bold">
+                      ¿Añadir algún extra de barbería a tu cita?
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {BARBER_EXTRAS.map((extra) => {
+                        const isChecked = selectedExtraIds.includes(extra.id);
+                        return (
+                          <button
+                            key={extra.id}
+                            type="button"
+                            onClick={() => toggleExtra(extra.id)}
+                            className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                              isChecked
+                                ? 'border-primary bg-primary/10 text-on-surface'
+                                : 'border-outline-variant/20 bg-surface text-on-surface-variant hover:border-primary/40'
+                            }`}
+                          >
+                            <span className="text-xs font-medium truncate">{extra.name}</span>
+                            <span className="text-xs font-mono tabular-nums text-primary font-bold shrink-0">
+                              +€{extra.price}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -874,15 +955,27 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
                         </p>
                       </div>
 
-                      {/* Primary Action: Open Fresha in a New Tab (Bypasses iframe X-Frame-Options block!) */}
+                      {/* Primary Actions: Fresha + Direct WhatsApp to Barbershop */}
                       <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+                        <a
+                          href={buildWhatsappDirectUrl(
+                            shopWhatsapp,
+                            `Hola ${shopName || 'SEUBAST'} 👋\nQuiero confirmar mi cita con esta Ficha Técnica:\n\n${freshaPayload?.bookingSummary || ''}`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full sm:w-auto flex-1 bg-surface-container-high hover:bg-primary/15 text-primary border border-primary/50 py-4 px-6 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all shadow-lg flex items-center justify-center gap-2 text-center"
+                        >
+                          <MessageCircle size={16} />
+                          <span>Enviar Ficha al WhatsApp de {shopName || 'la Barbería'}</span>
+                        </a>
                         <a
                           href={freshaPayload?.freshaUrl || freshaUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="w-full sm:w-auto flex-1 bg-primary text-on-primary py-4 px-8 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-all shadow-xl flex items-center justify-center gap-2 text-center"
+                          className="w-full sm:w-auto flex-1 bg-primary text-on-primary py-4 px-6 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-all shadow-xl flex items-center justify-center gap-2 text-center"
                         >
-                          <span>Abrir Agenda en Fresha y Confirmar</span>
+                          <span>Confirmar en Fresha</span>
                           <ExternalLink size={16} />
                         </a>
                       </div>
@@ -903,7 +996,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialBarberId 
                       Total Estimado
                     </p>
                     <p className="text-2xl font-headline text-primary tabular-nums">
-                      €{Math.round(selectedStyle?.price ?? selectedItem?.price ?? 0)}
+                      €{totalEstimatedPrice % 1 === 0 ? totalEstimatedPrice : totalEstimatedPrice.toFixed(2)}
                     </p>
                   </>
                 )}

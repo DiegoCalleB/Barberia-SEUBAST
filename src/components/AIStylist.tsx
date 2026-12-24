@@ -4,7 +4,6 @@ import {
   Camera,
   Upload,
   Sparkles,
-  RefreshCw,
   Info,
   CheckCircle2,
   Scissors,
@@ -16,21 +15,56 @@ import {
   Download,
   SlidersHorizontal,
   Maximize2,
-  ShoppingBag,
   Check,
   Columns,
   X,
-  FileText
+  FileText,
+  Award,
+  Plus,
+  Share2,
+  Clock,
+  RotateCcw,
+  ImagePlus,
+  MessageCircle,
+  ChevronDown
 } from 'lucide-react';
-import { analyzeFace, generateTryOn, StylistAnalysis } from '../services/geminiService';
-import { HAIRCUT_STYLES, BEARD_STYLES, PRODUCTS } from '../constants';
+import {
+  analyzeFace,
+  generateTryOn,
+  analyzeReferenceStyle,
+  StylistAnalysis,
+  ReferenceStyleAnalysis,
+  GrowthStage
+} from '../services/geminiService';
+import {
+  HAIRCUT_STYLES,
+  BEARD_STYLES,
+  PRODUCTS,
+  AGE_GROUPS,
+  STYLE_VIBES,
+  MAINTENANCE_LEVELS,
+  BARBER_EXTRAS,
+  AgeGroup,
+  StyleVibe,
+  MaintenanceLevel
+} from '../constants';
 import { useAuth } from '../lib/useAuth';
-import { useCartStore } from '../lib/cartStore';
+import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
+import type { InstantDemoPresetId, B2BTabId } from './B2BDemoModal';
 import { db, OperationType, handleFirestoreError, auth } from '../lib/firebase';
 import { collection, addDoc, getDocs, query, where, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
 
-export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }) {
+export function AIStylist({
+  onBookStyle,
+  onOpenB2BDemo,
+  instantDemoRequest
+}: {
+  onBookStyle: (id: string, extraIds?: string[]) => void;
+  onOpenB2BDemo?: (tab?: B2BTabId) => void;
+  instantDemoRequest?: { id: InstantDemoPresetId; nonce: number } | null;
+}) {
+  const brand = useBrandStore();
   const [category, setCategory] = useState<'hair' | 'beard' | 'both'>('both');
   const [image, setImage] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -42,11 +76,15 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
   const [generatedLooks, setGeneratedLooks] = useState<Record<string, string>>({});
   const [generatedLooksSide, setGeneratedLooksSide] = useState<Record<string, string>>({});
   const [generatedLooksBack, setGeneratedLooksBack] = useState<Record<string, string>>({});
+  const [generatedLooks2Weeks, setGeneratedLooks2Weeks] = useState<Record<string, string>>({});
+  const [generatedLooks4Weeks, setGeneratedLooks4Weeks] = useState<Record<string, string>>({});
+  const [growthStage, setGrowthStage] = useState<GrowthStage>('fresh');
   const [isGeneratingTryOn, setIsGeneratingTryOn] = useState(false);
   const [generatingStyleId, setGeneratingStyleId] = useState<string | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [perspective, setPerspective] = useState<'front' | 'side' | 'back'>('front');
-  const [viewMode, setViewMode] = useState<'single' | 'gallery'>('single');
+  const [viewMode, setViewMode] = useState<'single' | 'gallery' | 'duel'>('single');
+  const [duelPair, setDuelPair] = useState<[string, string]>(['', '']);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
   // Instant 120fps Before/After Split Slider refs (no React re-render on pointer move)
@@ -57,18 +95,58 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
   const sliderOverlayRef = useRef<HTMLImageElement>(null);
   const sliderHandleRef = useRef<HTMLDivElement>(null);
 
-  // Custom selection & Quick Barber Modifiers state
+  // Client Profile for Pro Recommendation & Catalog Filtering
+  const [ageGroup, setAgeGroup] = useState<AgeGroup>('auto');
+  const [styleVibe, setStyleVibe] = useState<StyleVibe>('auto');
+  const [maintenanceLevel, setMaintenanceLevel] = useState<MaintenanceLevel>('medio');
+  const [filterByAge, setFilterByAge] = useState<boolean>(false);
+
+  // Custom Reference Photo ("Trae tu foto de referencia")
+  const [referenceImage, setReferenceImage] = useState<string | null>(null);
+  const [referenceAnalysis, setReferenceAnalysis] = useState<ReferenceStyleAnalysis | null>(null);
+  const [isAnalyzingReference, setIsAnalyzingReference] = useState<boolean>(false);
+  const [useCustomReference, setUseCustomReference] = useState<boolean>(false);
+  const referenceInputRef = useRef<HTMLInputElement>(null);
+
+  // Clean Right-Panel Mode Tabs & Collapsible Advanced Options
+  const [activePanelTab, setActivePanelTab] = useState<'catalog' | 'pro' | 'reference'>('catalog');
+  const [showExtrasPanel, setShowExtrasPanel] = useState<boolean>(false);
+  const [isGeneratingShareCard, setIsGeneratingShareCard] = useState<boolean>(false);
+
+  // Custom selection, Quick Barber Modifiers & Extras state
   const [selectedHairId, setSelectedHairId] = useState<string>(HAIRCUT_STYLES[0].id);
   const [selectedBeardId, setSelectedBeardId] = useState<string>(BEARD_STYLES[0].id);
   const [fadeHeight, setFadeHeight] = useState<'estandar' | 'bajo' | 'medio' | 'alto'>('estandar');
   const [finishType, setFinishType] = useState<'natural' | 'texturizado' | 'pulido'>('natural');
-  const [grayCamouflage, setGrayCamouflage] = useState<boolean>(false);
+  const [selectedExtraIds, setSelectedExtraIds] = useState<string[]>([]);
   const [customInstructions, setCustomInstructions] = useState<string>('');
 
-  // Barber Full-Screen Card Modal & Boutique Cart feedback
+  // Barber Full-Screen Card Modal
   const [showBarberCardModal, setShowBarberCardModal] = useState(false);
-  const [addedProductId, setAddedProductId] = useState<string | null>(null);
-  const addItemToCart = useCartStore((state) => state.addItem);
+
+  const activeModifiersCount =
+    selectedExtraIds.length +
+    (fadeHeight !== 'estandar' ? 1 : 0) +
+    (finishType !== 'natural' ? 1 : 0) +
+    (customInstructions.trim() ? 1 : 0);
+
+  const toggleExtra = (extraId: string) => {
+    setSelectedExtraIds(prev =>
+      prev.includes(extraId) ? prev.filter(id => id !== extraId) : [...prev, extraId]
+    );
+  };
+
+  const activeExtras = BARBER_EXTRAS.filter(extra => selectedExtraIds.includes(extra.id));
+
+  const visibleHaircuts =
+    filterByAge && ageGroup !== 'auto'
+      ? HAIRCUT_STYLES.filter(style => style.ageGroups.includes(ageGroup))
+      : HAIRCUT_STYLES;
+
+  const visibleBeards =
+    filterByAge && ageGroup !== 'auto'
+      ? BEARD_STYLES.filter(style => style.ageGroups.includes(ageGroup))
+      : BEARD_STYLES;
 
   // Auth & Saved Looks States
   const { user } = useAuth();
@@ -108,13 +186,19 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     }
   }, [user]);
 
-  const activeStyleKey = category === 'both'
-    ? `${selectedHairId}+${selectedBeardId}`
-    : category === 'hair'
-      ? selectedHairId
-      : selectedBeardId;
+  const activeStyleKey =
+    useCustomReference && referenceAnalysis
+      ? 'custom-reference'
+      : category === 'both'
+        ? `${selectedHairId}+${selectedBeardId}`
+        : category === 'hair'
+          ? selectedHairId
+          : selectedBeardId;
 
   const getStyleName = (id: string) => {
+    if (id === 'custom-reference') {
+      return referenceAnalysis?.styleName || 'Estilo de Foto de Referencia';
+    }
     const hairStyle = HAIRCUT_STYLES.find(s => s.id === id);
     if (hairStyle) return hairStyle.name;
     const beardStyle = BEARD_STYLES.find(s => s.id === id);
@@ -129,6 +213,30 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
   };
 
   const getActiveBarberRecipe = (styleKey: string) => {
+    const fadeLabel =
+      fadeHeight === 'bajo' ? ' (Degradado Bajo / Low Fade)' :
+      fadeHeight === 'medio' ? ' (Degradado Medio / Mid Fade)' :
+      fadeHeight === 'alto' ? ' (Degradado Alto / High Fade)' : '';
+
+    const finishLabel =
+      finishType === 'texturizado' ? ' · Acabado Mate Texturizado' :
+      finishType === 'pulido' ? ' · Acabado Pulido con Brillo Sutil' : '';
+
+    const extrasNames = activeExtras.map(e => e.name);
+    const extrasSuffix = extrasNames.length > 0 ? ` · Extras: ${extrasNames.join(', ')}` : '';
+
+    if (styleKey === 'custom-reference' && referenceAnalysis) {
+      return {
+        title: `${referenceAnalysis.styleName} (Foto de Referencia)`,
+        clipperGuard: `${referenceAnalysis.barberRecipe.clipperGuard}${fadeLabel}`,
+        scissorWork: `${referenceAnalysis.barberRecipe.scissorWork}${finishLabel}`,
+        contours: `${referenceAnalysis.barberRecipe.contours}${extrasSuffix}`,
+        maintenanceDays: referenceAnalysis.barberRecipe.maintenanceDays,
+        recommendedProductIds: [referenceAnalysis.recommendedProductId || 'cera-mate'],
+        extrasNames
+      };
+    }
+
     let hairObj = HAIRCUT_STYLES.find(s => s.id === selectedHairId);
     let beardObj = BEARD_STYLES.find(s => s.id === selectedBeardId);
 
@@ -142,23 +250,15 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
       beardObj = BEARD_STYLES.find(s => s.id === styleKey) || beardObj;
     }
 
-    const fadeLabel =
-      fadeHeight === 'bajo' ? ' (Degradado Bajo / Low Fade)' :
-      fadeHeight === 'medio' ? ' (Degradado Medio / Mid Fade)' :
-      fadeHeight === 'alto' ? ' (Degradado Alto / Skin Fade)' : '';
-
-    const finishLabel =
-      finishType === 'texturizado' ? ' · Acabado Mate Texturizado' :
-      finishType === 'pulido' ? ' · Acabado Pulido con Brillo Sutil' : '';
-
     if (category === 'both' && hairObj && beardObj) {
       return {
         title: `${hairObj.name} + ${beardObj.name}`,
         clipperGuard: `Pelo: ${hairObj.barberRecipe.clipperGuard}${fadeLabel} | Barba: ${beardObj.barberRecipe.clipperGuard}`,
         scissorWork: `${hairObj.barberRecipe.scissorWork}${finishLabel}`,
-        contours: `${hairObj.barberRecipe.contours} · ${beardObj.barberRecipe.contours}${grayCamouflage ? ' · Incluye Camuflaje de Canas' : ''}`,
+        contours: `${hairObj.barberRecipe.contours} · ${beardObj.barberRecipe.contours}${extrasSuffix}`,
         maintenanceDays: hairObj.barberRecipe.maintenanceDays,
-        recommendedProductIds: [hairObj.recommendedProductId, beardObj.recommendedProductId]
+        recommendedProductIds: [hairObj.recommendedProductId, beardObj.recommendedProductId],
+        extrasNames
       };
     }
 
@@ -167,9 +267,10 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
         title: beardObj.name,
         clipperGuard: `${beardObj.barberRecipe.clipperGuard}${fadeLabel}`,
         scissorWork: `${beardObj.barberRecipe.scissorWork}${finishLabel}`,
-        contours: `${beardObj.barberRecipe.contours}${grayCamouflage ? ' · Incluye Camuflaje de Canas' : ''}`,
+        contours: `${beardObj.barberRecipe.contours}${extrasSuffix}`,
         maintenanceDays: beardObj.barberRecipe.maintenanceDays,
-        recommendedProductIds: [beardObj.recommendedProductId]
+        recommendedProductIds: [beardObj.recommendedProductId],
+        extrasNames
       };
     }
 
@@ -178,9 +279,10 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
       title: targetHair.name,
       clipperGuard: `${targetHair.barberRecipe.clipperGuard}${fadeLabel}`,
       scissorWork: `${targetHair.barberRecipe.scissorWork}${finishLabel}`,
-      contours: `${targetHair.barberRecipe.contours}${grayCamouflage ? ' · Incluye Camuflaje de Canas' : ''}`,
+      contours: `${targetHair.barberRecipe.contours}${extrasSuffix}`,
       maintenanceDays: targetHair.barberRecipe.maintenanceDays,
-      recommendedProductIds: [targetHair.recommendedProductId]
+      recommendedProductIds: [targetHair.recommendedProductId],
+      extrasNames
     };
   };
 
@@ -195,10 +297,14 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     const parts: string[] = [];
     if (fadeHeight === 'bajo') parts.push('Apply a subtle Low Fade (degradado bajo cerca de la oreja).');
     if (fadeHeight === 'medio') parts.push('Apply a balanced Mid Fade (degradado a media altura).');
-    if (fadeHeight === 'alto') parts.push('Apply a sharp High Skin Fade (degradado alto apurado a piel).');
+    if (fadeHeight === 'alto') parts.push('Apply a clean High Tapered Fade on the sides.');
     if (finishType === 'texturizado') parts.push('Give the hair a matte, choppy, highly textured finish with natural movement.');
     if (finishType === 'pulido') parts.push('Give the hair and beard a neat, classic, cleanly combed and polished finish.');
-    if (grayCamouflage) parts.push('Blend and camouflage any gray hairs for a rejuvenated, uniform natural dark tone.');
+    activeExtras.forEach(extra => {
+      if (extra.affectsVisualPreview && extra.visualPrompt) {
+        parts.push(extra.visualPrompt);
+      }
+    });
     if (customInstructions.trim()) parts.push(customInstructions.trim());
     return parts.join(' ');
   };
@@ -207,6 +313,8 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     if (!selectedOverlay) return null;
     if (perspective === 'side') return generatedLooksSide[selectedOverlay] || null;
     if (perspective === 'back') return generatedLooksBack[selectedOverlay] || null;
+    if (growthStage === '2weeks') return generatedLooks2Weeks[selectedOverlay] || null;
+    if (growthStage === '4weeks') return generatedLooks4Weeks[selectedOverlay] || null;
     return generatedLooks[selectedOverlay] || null;
   };
 
@@ -224,6 +332,47 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  // Compress data URL images to JPEG so both originalImage + generatedImage always fit safely under Firestore's 1 MiB document limit
+  const compressDataUrlForFirestore = (dataUrl: string, maxBytes: number = 360_000): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const tryEncode = (maxDim: number, quality: number): string => {
+          const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+          const w = Math.max(1, Math.round((img.naturalWidth || 480) * scale));
+          const h = Math.max(1, Math.round((img.naturalHeight || 640) * scale));
+          const offscreen = document.createElement('canvas');
+          offscreen.width = w;
+          offscreen.height = h;
+          const ctx = offscreen.getContext('2d');
+          if (!ctx) return dataUrl;
+          ctx.drawImage(img, 0, 0, w, h);
+          return offscreen.toDataURL('image/jpeg', quality);
+        };
+
+        const steps: Array<[number, number]> = [
+          [720, 0.80],
+          [640, 0.72],
+          [560, 0.65],
+          [480, 0.58],
+          [400, 0.50]
+        ];
+
+        let encoded = dataUrl;
+        for (const [dim, q] of steps) {
+          encoded = tryEncode(dim, q);
+          if (encoded.length <= maxBytes) {
+            resolve(encoded);
+            return;
+          }
+        }
+        resolve(encoded);
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
   };
 
   const handleSaveLook = async () => {
@@ -245,14 +394,20 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     }
 
     setIsSavingLook(true);
+    setGenerationError(null);
     try {
+      const [compressedOriginal, compressedGenerated] = await Promise.all([
+        compressDataUrlForFirestore(image, 360_000),
+        compressDataUrlForFirestore(activeGeneratedImage, 380_000)
+      ]);
+
       const payload = {
         uid: user.uid,
         styleId: selectedOverlay,
         styleName: getStyleName(selectedOverlay),
         category: category,
-        originalImage: image,
-        generatedImage: activeGeneratedImage,
+        originalImage: compressedOriginal,
+        generatedImage: compressedGenerated,
         perspective: perspective,
         createdAt: new Date()
       };
@@ -304,15 +459,481 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
       totalDuration = Math.max(totalDuration - 10, 30);
     }
 
-    if (grayCamouflage) {
-      totalPrice += 10;
-      totalDuration += 10;
-    }
+    activeExtras.forEach(extra => {
+      totalPrice += extra.price;
+      totalDuration += extra.duration;
+    });
 
-    return { price: Math.round(totalPrice).toFixed(2).replace(/\.00$/, ''), duration: totalDuration };
+    const formattedPrice = totalPrice.toFixed(2).replace(/\.00$/, '');
+    return { price: formattedPrice, duration: totalDuration };
   };
 
   const estimates = getEstimates();
+
+  const openDuelMode = () => {
+    const keys = Object.keys(generatedLooks);
+    if (keys.length < 2) return;
+    const first = selectedOverlay && generatedLooks[selectedOverlay] ? selectedOverlay : keys[0];
+    const second = keys.find(k => k !== first) || keys[1];
+    setDuelPair([first, second]);
+    setViewMode('duel');
+  };
+
+  // 1-Tap "Nuevo Cliente" Reset for Barbershop Tablet / Chair Station Mode
+  const handleNewClientReset = () => {
+    setImage(null);
+    setShowTryOn(false);
+    setSelectedOverlay(null);
+    setGeneratedLooks({});
+    setGeneratedLooksSide({});
+    setGeneratedLooksBack({});
+    setGeneratedLooks2Weeks({});
+    setGeneratedLooks4Weeks({});
+    setGrowthStage('fresh');
+    setPerspective('front');
+    setViewMode('single');
+    setAnalysis(null);
+    setReferenceImage(null);
+    setReferenceAnalysis(null);
+    setUseCustomReference(false);
+    setSelectedExtraIds([]);
+    setCustomInstructions('');
+    setFadeHeight('estandar');
+    setFinishType('natural');
+    setActivePanelTab('catalog');
+    setShowExtrasPanel(false);
+    setGenerationError(null);
+    startCamera(false);
+  };
+
+  // Reference Photo Upload ("Trae tu propia foto de referencia")
+  const handleReferencePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const refDataUrl = reader.result as string;
+      setReferenceImage(refDataUrl);
+      setIsAnalyzingReference(true);
+      setGenerationError(null);
+      try {
+        const extracted = await analyzeReferenceStyle(refDataUrl);
+        setReferenceAnalysis(extracted);
+        setUseCustomReference(true);
+        if (extracted.category === 'hair' || extracted.category === 'beard' || extracted.category === 'both') {
+          setCategory(extracted.category);
+        }
+        try {
+          localStorage.setItem(
+            'seubast_custom_reference_style',
+            JSON.stringify({
+              id: 'custom-reference',
+              name: extracted.styleName,
+              price: extracted.category === 'both' ? 26 : extracted.category === 'beard' ? 14 : 16.9,
+              duration: extracted.category === 'both' ? 50 : extracted.category === 'beard' ? 25 : 40,
+              barberRecipe: extracted.barberRecipe
+            })
+          );
+        } catch {
+          // ignore storage errors
+        }
+      } catch (err: any) {
+        setGenerationError(err?.message || 'No se pudo analizar la foto de referencia.');
+      } finally {
+        setIsAnalyzingReference(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Generate & Share Branded Comparison Card for WhatsApp / Social ("¿Cuál me queda mejor?")
+  const handleShareComparisonCard = async () => {
+    if (!image) return;
+    setIsGeneratingShareCard(true);
+    try {
+      const loadImg = (src: string): Promise<HTMLImageElement> =>
+        new Promise((resolve, reject) => {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = src;
+        });
+
+      const lookKeys = Object.keys(generatedLooks);
+      let panels: Array<{ title: string; subtitle: string; src: string }> = [];
+
+      if (viewMode === 'duel' && duelPair[0] && duelPair[1]) {
+        const srcA = duelPair[0] === '__original__' ? image : generatedLooks[duelPair[0]];
+        const srcB = duelPair[1] === '__original__' ? image : generatedLooks[duelPair[1]];
+        panels = [
+          {
+            title: 'OPCIÓN A',
+            subtitle: duelPair[0] === '__original__' ? 'Foto Original' : getStyleName(duelPair[0]),
+            src: srcA || image
+          },
+          {
+            title: 'OPCIÓN B',
+            subtitle: duelPair[1] === '__original__' ? 'Foto Original' : getStyleName(duelPair[1]),
+            src: srcB || image
+          }
+        ];
+        if (duelPair[0] !== '__original__' && duelPair[1] !== '__original__') {
+          panels.unshift({
+            title: 'ANTES',
+            subtitle: 'Mi Foto Original',
+            src: image
+          });
+        }
+      } else if (lookKeys.length >= 2) {
+        const keyA = selectedOverlay && generatedLooks[selectedOverlay] ? selectedOverlay : lookKeys[0];
+        const keyB = lookKeys.find(k => k !== keyA) || lookKeys[1];
+        panels = [
+          { title: 'ANTES', subtitle: 'Mi Foto Original', src: image },
+          { title: 'OPCIÓN A', subtitle: getStyleName(keyA), src: generatedLooks[keyA] },
+          { title: 'OPCIÓN B', subtitle: getStyleName(keyB), src: generatedLooks[keyB] }
+        ];
+      } else if (activeGeneratedImage) {
+        const stageLabel =
+          growthStage === '2weeks'
+            ? ' (+2 Semanas)'
+            : growthStage === '4weeks'
+              ? ' (+4 Semanas)'
+              : '';
+        panels = [
+          { title: 'ANTES', subtitle: 'Estado Actual', src: image },
+          {
+            title: 'NUEVO LOOK IA',
+            subtitle: `${getStyleName(currentStyleForRecipe)}${stageLabel}`,
+            src: activeGeneratedImage
+          }
+        ];
+      } else {
+        setIsGeneratingShareCard(false);
+        return;
+      }
+
+      const loadedImages = await Promise.all(panels.map(p => loadImg(p.src)));
+      const count = panels.length;
+      const panelW = 420;
+      const panelH = 560;
+      const gap = 24;
+      const padX = 40;
+      const headerH = 120;
+      const footerH = 110;
+      const canvasW = padX * 2 + count * panelW + (count - 1) * gap;
+      const canvasH = headerH + panelH + footerH;
+
+      const offscreen = document.createElement('canvas');
+      offscreen.width = canvasW;
+      offscreen.height = canvasH;
+      const ctx = offscreen.getContext('2d');
+      if (!ctx) return;
+
+      // Background
+      ctx.fillStyle = '#0D0D0D';
+      ctx.fillRect(0, 0, canvasW, canvasH);
+
+      // Header Accent Line
+      ctx.fillStyle = '#E9C176';
+      ctx.fillRect(padX, 34, 48, 3);
+
+      // Brand Header (Dynamic White-Label)
+      const displayBrand = (brand.shopName || 'SEUBAST').toUpperCase();
+      ctx.fillStyle = '#E9C176';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`${displayBrand} · ESPEJO VIRTUAL IA`, padX, 62);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 32px serif';
+      ctx.fillText(
+        count >= 3 ? '¿Cuál de estos dos looks me queda mejor?' : `Mi Próximo Cambio de Look en ${displayBrand}`,
+        padX,
+        100
+      );
+
+      // Draw each panel
+      loadedImages.forEach((im, idx) => {
+        const x = padX + idx * (panelW + gap);
+        const y = headerH;
+
+        ctx.save();
+        ctx.fillStyle = '#181818';
+        ctx.strokeStyle = idx > 0 ? '#E9C176' : '#333333';
+        ctx.lineWidth = idx > 0 ? 3 : 2;
+        ctx.fillRect(x, y, panelW, panelH);
+
+        // Cover-fit image into panelW x panelH
+        const targetRatio = panelW / panelH;
+        const imRatio = (im.naturalWidth || 1) / (im.naturalHeight || 1);
+        let sx = 0;
+        let sy = 0;
+        let sw = im.naturalWidth;
+        let sh = im.naturalHeight;
+        if (imRatio > targetRatio) {
+          sw = sh * targetRatio;
+          sx = (im.naturalWidth - sw) / 2;
+        } else {
+          sh = sw / targetRatio;
+          sy = (im.naturalHeight - sh) * 0.2;
+        }
+        ctx.drawImage(im, sx, sy, sw, sh, x, y, panelW, panelH);
+        ctx.strokeRect(x, y, panelW, panelH);
+
+        // Top badge
+        ctx.fillStyle = idx > 0 ? '#E9C176' : 'rgba(0,0,0,0.78)';
+        ctx.fillRect(x + 14, y + 14, 130, 32);
+        ctx.fillStyle = idx > 0 ? '#111111' : '#FFFFFF';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(panels[idx].title, x + 26, y + 35);
+
+        // Bottom caption strip
+        ctx.fillStyle = 'rgba(10, 10, 10, 0.85)';
+        ctx.fillRect(x, y + panelH - 58, panelW, 58);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 18px sans-serif';
+        const cleanTitle =
+          panels[idx].subtitle.length > 34
+            ? `${panels[idx].subtitle.slice(0, 32)}...`
+            : panels[idx].subtitle;
+        ctx.fillText(cleanTitle, x + 16, y + panelH - 22);
+        ctx.restore();
+      });
+
+      // Footer
+      ctx.fillStyle = '#A0A0A0';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(
+        `Ficha Técnica: ${activeRecipe.clipperGuard.slice(0, 85)}`,
+        padX,
+        headerH + panelH + 46
+      );
+      ctx.fillStyle = '#E9C176';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(
+        `${displayBrand} · ${brand.shopDistrict || 'Madrid · Asesoría de Visagismo IA'}`,
+        padX,
+        headerH + panelH + 78
+      );
+
+      const dataUrl = offscreen.toDataURL('image/jpeg', 0.92);
+
+      // Try Native Web Share API with file first (opens WhatsApp / Instagram directly on mobile)
+      let sharedNatively = false;
+      if (navigator.share && navigator.canShare) {
+        try {
+          const res = await fetch(dataUrl);
+          const blob = await res.blob();
+          const file = new File([blob], `${displayBrand.toLowerCase().replace(/\s+/g, '-')}-comparativa-looks.jpg`, { type: 'image/jpeg' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              title: `¿Qué look me queda mejor? · ${displayBrand}`,
+              text: `He probado estos estilos en el Espejo Virtual IA de ${displayBrand}. ¿Cuál os gusta más?`,
+              files: [file]
+            });
+            sharedNatively = true;
+          }
+        } catch {
+          // User cancelled share or browser blocked file share -> fallback to download
+        }
+      }
+
+      if (!sharedNatively) {
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = `${displayBrand.toLowerCase().replace(/\s+/g, '-')}-comparativa-whatsapp.jpg`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    } finally {
+      setIsGeneratingShareCard(false);
+    }
+  };
+
+  // Zero-fail Instant Madrid Demo Loader (for live barbershop pitches even without Wi-Fi)
+  const handleLoadInstantDemo = (presetId: InstantDemoPresetId) => {
+    stopCamera();
+    setShowSavedTab(false);
+    setUseCustomReference(false);
+    setReferenceImage(null);
+    setReferenceAnalysis(null);
+    setGenerationError(null);
+    setPerspective('front');
+    setGrowthStage('fresh');
+    setCategory('both');
+    setViewMode('single');
+
+    const presets: Record<
+      InstantDemoPresetId,
+      {
+        beforeImg: string;
+        afterImg: string;
+        hairId: string;
+        beardId: string;
+        age: AgeGroup;
+        vibe: StyleVibe;
+        extras: string[];
+        analysis: StylistAnalysis;
+      }
+    > = {
+      'madrileno-taper': {
+        beforeImg: '/cortes_pelo/Corte_Clasico.jpg',
+        afterImg: '/cortes_pelo/corte_taper.jpg',
+        hairId: 'taper-fade',
+        beardId: 'beard-short',
+        age: '26-39',
+        vibe: 'urbano',
+        extras: ['eyebrow-sculpt'],
+        analysis: {
+          faceShape: 'Ovalado-Angular',
+          hairType: 'Medio con volumen natural',
+          hairThickness: 'Densidad media-alta',
+          stylingProduct: 'Cera de Fijación Mate (The Pure)',
+          beardDensity: 'Uniforme',
+          estimatedAgeRange: '26–39 años',
+          barberTechnicalTip: 'Mantener el taper bajo solo en patilla y nuca (#0.5 a #2) para conservar peso lateral y armonizar la mandíbula.',
+          proVerdict: {
+            headline: 'Low Taper Fade + Barba 3 Días «El Madrileño»: precisión moderna sin perder naturalidad.',
+            whyFaceShape: 'El degradado limpio en sienes estiliza los laterales mientras la barba corta a navaja proyecta la mandíbula.',
+            whyStyleAndAge: 'Es el corte #1 en Madrid para 26–39 años: impecable en oficina y actual en ocio.',
+            whyMaintenance: 'Se peina en 2 minutos con cera mate y mantiene forma limpia durante 3 semanas.'
+          },
+          recommendedExtras: ['eyebrow-sculpt', 'spa-wash'],
+          recommendations: [
+            {
+              styleId: 'taper-fade+beard-short',
+              tag: 'Recomendación Maestra',
+              reason: 'Combo #1 en Madrid: estiliza laterales y define mandíbula sin mantenimiento exigente.'
+            },
+            {
+              styleId: 'side-part+beard-boxed',
+              tag: 'Alternativa Clásica',
+              reason: 'Raya lateral pulida con barba más estructurada para presencia ejecutiva.'
+            },
+            {
+              styleId: 'crop+beard-chevron',
+              tag: 'Opción Tendencia',
+              reason: 'Textura frontal mate con bigote protagonista muy pedido en Chamberí y Malasaña.'
+            }
+          ],
+          advice: 'El Low Taper Fade combinado con barba de 3 días perfilada maximiza tus facciones con mínimo esfuerzo diario.'
+        }
+      },
+      'salamanca-ejecutivo': {
+        beforeImg: '/cortes_pelo/Corte_Clasico.jpg',
+        afterImg: '/cortes_pelo/corte_comb_over.jpg',
+        hairId: 'side-part',
+        beardId: 'beard-boxed',
+        age: '40-54',
+        vibe: 'ejecutivo',
+        extras: ['gray-camouflage-hair', 'eyebrow-sculpt'],
+        analysis: {
+          faceShape: 'Cuadrado',
+          hairType: 'Liso-Ondulado estructurado',
+          hairThickness: 'Media',
+          stylingProduct: 'Pomada Clásica Fijación Fuerte (Doctor Barber)',
+          beardDensity: 'Alta y uniforme',
+          estimatedAgeRange: '40–54 años',
+          barberTechnicalTip: 'No subir el degradado por encima del parietal; trabajar transición a tijera sobre peine para evitar efecto caja.',
+          proVerdict: {
+            headline: 'Ejecutivo Raya Lateral + Barba Boxed: elegancia de Barrio de Salamanca que rejuvenece.',
+            whyFaceShape: 'La raya lateral suaviza el ángulo superior y la barba degradada afila el tercio inferior.',
+            whyStyleAndAge: 'Refuerza aplomo profesional en la franja 40–54 años con un acabado pulcro y atemporal.',
+            whyMaintenance: 'Fácil de controlar con pomada de bajo brillo; retoque ideal cada 3 semanas.'
+          },
+          recommendedExtras: ['gray-camouflage-hair', 'eyebrow-sculpt'],
+          recommendations: [
+            {
+              styleId: 'side-part+beard-boxed',
+              tag: 'Recomendación Maestra',
+              reason: 'Máxima presencia ejecutiva y equilibrio perfecto de pómulos y mandíbula.'
+            },
+            {
+              styleId: 'classic+beard-corporate',
+              tag: 'Alternativa Clásica',
+              reason: '100% a tijera estilo Old Money Madrid con barba media pulida.'
+            },
+            {
+              styleId: 'slick-back+beard-short',
+              tag: 'Opción Tendencia',
+              reason: 'Peinado hacia atrás con carácter ideal para eventos y tardes en Madrid.'
+            }
+          ],
+          advice: 'Combinar raya lateral limpia con matización sutil de canas aporta un efecto rejuvenecedor inmediato y natural.'
+        }
+      },
+      'malasana-crop': {
+        beforeImg: '/cortes_pelo/Corte_flequillo.jpg',
+        afterImg: '/cortes_pelo/Corte_César.jpg',
+        hairId: 'crop',
+        beardId: 'beard-chevron',
+        age: '16-25',
+        vibe: 'urbano',
+        extras: ['eyebrow-sculpt'],
+        analysis: {
+          faceShape: 'Diamante-Alargado',
+          hairType: 'Ondulado con textura',
+          hairThickness: 'Alta',
+          stylingProduct: 'Polvos Voluminizadores (Beardburys)',
+          beardDensity: 'Media en mejillas, fuerte en bigote',
+          estimatedAgeRange: '16–25 años',
+          barberTechnicalTip: 'Texturizar el flequillo con point-cut irregular y caer el degradado detrás de la oreja para marcar contraste.',
+          proVerdict: {
+            headline: 'French Crop Texturizado + Beardstache: tendencia Malasaña con 30 segundos de peinado.',
+            whyFaceShape: 'El flequillo corto acorta ligeramente la frente y equilibra proporciones de rostro alargado.',
+            whyStyleAndAge: 'Máxima tendencia urbana en Madrid para jóvenes, con bigote protagonista y sombra ligera.',
+            whyMaintenance: 'Cero secador: aplicar polvos de volumen en seco y moldear con los dedos.'
+          },
+          recommendedExtras: ['eyebrow-sculpt', 'black-mask'],
+          recommendations: [
+            {
+              styleId: 'crop+beard-chevron',
+              tag: 'Recomendación Maestra',
+              reason: 'Disimula entradas, aporta textura mate actual y resalta el carácter del bigote.'
+            },
+            {
+              styleId: 'drop-fade+beard-short',
+              tag: 'Alternativa Clásica',
+              reason: 'Degradado curvo muy limpio con sombreado corto fácil de mantener.'
+            },
+            {
+              styleId: 'mullet+beard-short',
+              tag: 'Opción Tendencia',
+              reason: 'Look estrella en Malasaña con textura frontal y caída larga trasera.'
+            }
+          ],
+          advice: 'El French Crop con polvos voluminizadores te da textura de barbería todo el día sin sensación grasa.'
+        }
+      }
+    };
+
+    const chosen = presets[presetId];
+    const comboKey = `${chosen.hairId}+${chosen.beardId}`;
+    setImage(chosen.beforeImg);
+    setSelectedHairId(chosen.hairId);
+    setSelectedBeardId(chosen.beardId);
+    setAgeGroup(chosen.age);
+    setStyleVibe(chosen.vibe);
+    setSelectedExtraIds(chosen.extras);
+    setAnalysis(chosen.analysis);
+    setGeneratedLooks({ [comboKey]: chosen.afterImg });
+    setGeneratedLooksSide({});
+    setGeneratedLooksBack({});
+    setGeneratedLooks2Weeks({});
+    setGeneratedLooks4Weeks({});
+    setSelectedOverlay(comboKey);
+    setShowTryOn(true);
+    setCompareMode('slider');
+    setActivePanelTab('pro');
+    sliderPosRef.current = 50;
+  };
+
+  useEffect(() => {
+    if (instantDemoRequest) {
+      handleLoadInstantDemo(instantDemoRequest.id);
+    }
+  }, [instantDemoRequest]);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -386,19 +1007,62 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     }
   };
 
+  // Helper to normalize any photo/video frame to an exact 3:4 portrait (max 960x1280)
+  // so the mirror viewport, input photo, and AI output align pixel-for-pixel.
+  const drawNormalizedPortrait3x4 = (
+    source: HTMLVideoElement | HTMLImageElement,
+    srcW: number,
+    srcH: number,
+    mirrorHorizontally: boolean
+  ): string | null => {
+    if (!canvasRef.current || srcW <= 0 || srcH <= 0) return null;
+    const context = canvasRef.current.getContext('2d');
+    if (!context) return null;
+
+    const targetRatio = 3 / 4;
+    const srcRatio = srcW / srcH;
+
+    let sx = 0;
+    let sy = 0;
+    let cropW = srcW;
+    let cropH = srcH;
+
+    if (srcRatio > targetRatio) {
+      // Source is wider than 3:4 -> crop horizontally centered
+      cropW = srcH * targetRatio;
+      sx = (srcW - cropW) / 2;
+    } else if (srcRatio < targetRatio) {
+      // Source is taller than 3:4 -> crop vertically with top bias so hair/headroom stays intact
+      cropH = srcW / targetRatio;
+      sy = (srcH - cropH) * 0.22;
+    }
+
+    const outH = Math.min(1280, Math.round(cropH));
+    const outW = Math.round(outH * targetRatio);
+
+    canvasRef.current.width = outW;
+    canvasRef.current.height = outH;
+
+    context.save();
+    if (mirrorHorizontally) {
+      context.translate(outW, 0);
+      context.scale(-1, 1);
+    }
+    context.drawImage(source, sx, sy, cropW, cropH, 0, 0, outW, outH);
+    context.restore();
+
+    return canvasRef.current.toDataURL('image/jpeg', 0.92);
+  };
+
   const capturePhotoFromVideo = (): string | null => {
-    if (videoRef.current && canvasRef.current && videoRef.current.videoWidth > 0) {
-      const context = canvasRef.current.getContext('2d');
-      if (context) {
-        canvasRef.current.width = videoRef.current.videoWidth;
-        canvasRef.current.height = videoRef.current.videoHeight;
-        // Mirror horizontally so the captured selfie matches what the user sees in the mirror
-        context.save();
-        context.translate(canvasRef.current.width, 0);
-        context.scale(-1, 1);
-        context.drawImage(videoRef.current, 0, 0);
-        context.restore();
-        const dataUrl = canvasRef.current.toDataURL('image/jpeg', 0.92);
+    if (videoRef.current && videoRef.current.videoWidth > 0) {
+      const dataUrl = drawNormalizedPortrait3x4(
+        videoRef.current,
+        videoRef.current.videoWidth,
+        videoRef.current.videoHeight,
+        true
+      );
+      if (dataUrl) {
         setImage(dataUrl);
         setShowTryOn(false);
         setSelectedOverlay(null);
@@ -423,13 +1087,28 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
       stopCamera();
       const reader = new FileReader();
       reader.onloadend = () => {
-        setImage(reader.result as string);
-        setShowTryOn(false);
-        setSelectedOverlay(null);
-        setGeneratedLooks({});
-        setGeneratedLooksSide({});
-        setGeneratedLooksBack({});
-        setAnalysis(null);
+        const rawDataUrl = reader.result as string;
+        const img = new Image();
+        img.onload = () => {
+          const normalized = drawNormalizedPortrait3x4(img, img.naturalWidth, img.naturalHeight, false);
+          setImage(normalized || rawDataUrl);
+          setShowTryOn(false);
+          setSelectedOverlay(null);
+          setGeneratedLooks({});
+          setGeneratedLooksSide({});
+          setGeneratedLooksBack({});
+          setAnalysis(null);
+        };
+        img.onerror = () => {
+          setImage(rawDataUrl);
+          setShowTryOn(false);
+          setSelectedOverlay(null);
+          setGeneratedLooks({});
+          setGeneratedLooksSide({});
+          setGeneratedLooksBack({});
+          setAnalysis(null);
+        };
+        img.src = rawDataUrl;
       };
       reader.readAsDataURL(file);
     }
@@ -464,7 +1143,11 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     setIsAnalyzing(true);
     setGenerationError(null);
     try {
-      const result = await analyzeFace(sourceImage, category);
+      const result = await analyzeFace(sourceImage, category, {
+        ageGroup,
+        styleVibe,
+        maintenanceLevel
+      });
       setAnalysis(result);
 
       if (result.recommendations && result.recommendations.length > 0) {
@@ -492,7 +1175,8 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     styleId?: string,
     overridePerspective?: 'front' | 'side' | 'back',
     forceRegenerate: boolean = false,
-    explicitImage?: string
+    explicitImage?: string,
+    overrideGrowthStage?: GrowthStage
   ) => {
     let sourceImage = explicitImage || image;
     if ((!sourceImage || isCameraOpen) && cameraStreamActive) {
@@ -505,8 +1189,10 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
 
     const finalStyleId = styleId || activeStyleKey;
     const targetPerspective = overridePerspective || perspective;
+    const targetGrowthStage = overrideGrowthStage || growthStage;
 
-    if (styleId) {
+    if (styleId && styleId !== 'custom-reference') {
+      setUseCustomReference(false);
       if (styleId.includes('+')) {
         const [hId, bId] = styleId.split('+');
         if (HAIRCUT_STYLES.some(s => s.id === hId)) setSelectedHairId(hId);
@@ -516,23 +1202,36 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
       } else if (BEARD_STYLES.some(s => s.id === styleId)) {
         setSelectedBeardId(styleId);
       }
+    } else if (styleId === 'custom-reference') {
+      setUseCustomReference(true);
     }
 
     let targetLooksDict = generatedLooks;
-    if (targetPerspective === 'side') targetLooksDict = generatedLooksSide;
-    if (targetPerspective === 'back') targetLooksDict = generatedLooksBack;
+    if (targetPerspective === 'side') {
+      targetLooksDict = generatedLooksSide;
+    } else if (targetPerspective === 'back') {
+      targetLooksDict = generatedLooksBack;
+    } else if (targetGrowthStage === '2weeks') {
+      targetLooksDict = generatedLooks2Weeks;
+    } else if (targetGrowthStage === '4weeks') {
+      targetLooksDict = generatedLooks4Weeks;
+    }
 
     if (!forceRegenerate && targetLooksDict[finalStyleId]) {
       setSelectedOverlay(finalStyleId);
       setViewMode('single');
       setShowTryOn(true);
       if (overridePerspective) setPerspective(overridePerspective);
+      if (overrideGrowthStage) setGrowthStage(overrideGrowthStage);
       return;
     }
 
     let styleName = "";
     let styleInstruction = "";
-    if (finalStyleId.includes('+')) {
+    if (finalStyleId === 'custom-reference' && referenceAnalysis) {
+      styleName = referenceAnalysis.styleName;
+      styleInstruction = referenceAnalysis.aiPrompt;
+    } else if (finalStyleId.includes('+')) {
       const [hairId, beardId] = finalStyleId.split('+');
       const hairStyle = HAIRCUT_STYLES.find(s => s.id === hairId);
       const beardStyle = BEARD_STYLES.find(s => s.id === beardId);
@@ -552,14 +1251,18 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
     setGenerationError(null);
     setShowTryOn(true);
     if (overridePerspective) setPerspective(overridePerspective);
+    if (overrideGrowthStage) setGrowthStage(overrideGrowthStage);
 
     try {
       const fullCustomInstructions = buildModifierInstructions();
-      const targetCat = finalStyleId.includes('+')
-        ? 'both'
-        : HAIRCUT_STYLES.some(s => s.id === finalStyleId)
-          ? 'hair'
-          : 'beard';
+      const targetCat =
+        finalStyleId === 'custom-reference' && referenceAnalysis
+          ? referenceAnalysis.category
+          : finalStyleId.includes('+')
+            ? 'both'
+            : HAIRCUT_STYLES.some(s => s.id === finalStyleId)
+              ? 'hair'
+              : 'beard';
 
       const result = await generateTryOn(
         sourceImage,
@@ -567,13 +1270,20 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
         targetCat,
         fullCustomInstructions,
         styleInstruction,
-        targetPerspective
+        targetPerspective,
+        '3:4',
+        targetGrowthStage,
+        finalStyleId === 'custom-reference' && referenceImage ? referenceImage : undefined
       );
 
       if (targetPerspective === 'side') {
         setGeneratedLooksSide(prev => ({ ...prev, [finalStyleId]: result }));
       } else if (targetPerspective === 'back') {
         setGeneratedLooksBack(prev => ({ ...prev, [finalStyleId]: result }));
+      } else if (targetGrowthStage === '2weeks') {
+        setGeneratedLooks2Weeks(prev => ({ ...prev, [finalStyleId]: result }));
+      } else if (targetGrowthStage === '4weeks') {
+        setGeneratedLooks4Weeks(prev => ({ ...prev, [finalStyleId]: result }));
       } else {
         setGeneratedLooks(prev => ({ ...prev, [finalStyleId]: result }));
       }
@@ -590,46 +1300,49 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
   };
 
   return (
-    <section id="ai-stylist" className="pt-24 pb-16 md:pt-28 md:pb-20 bg-surface relative overflow-hidden">
-      {/* Subtle Ambient Glow */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none opacity-20">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/20 blur-[120px] rounded-full" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-primary/10 blur-[120px] rounded-full" />
-      </div>
-
+    <section id="ai-stylist" className="pt-20 pb-10 md:pt-24 md:pb-12 bg-surface relative overflow-hidden">
       <div className="container mx-auto px-4 sm:px-6 relative z-10 max-w-7xl">
-        {/* Compact Direct Header (No extra filter button bars blocking the mirror) */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
+        {/* Clean, Practical 1-Row Header */}
+        <div className="flex flex-wrap items-center justify-between mb-5 gap-3">
           <div>
-            <span className="font-label uppercase tracking-[0.3em] text-xs text-primary font-bold block mb-2">
-              Visagismo & Prueba en Tiempo Real
-            </span>
-            <h2 className="serif-display text-3xl md:text-5xl text-on-surface [text-wrap:balance]">
+            <h1 className="serif-display text-2xl sm:text-3xl md:text-4xl text-on-surface leading-tight">
               Espejo Virtual <span className="italic text-primary">IA</span>
-            </h2>
+            </h1>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              {brand.shopName || 'SEUBAST'} · {brand.shopDistrict || 'Madrid'} — Elige corte, míralo en ti y enséñalo al barbero.
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleNewClientReset}
+              className="bg-surface-container-high hover:bg-primary hover:text-on-primary text-primary border border-primary/35 px-3.5 py-2 rounded-xl text-xs font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title="Limpiar foto actual y abrir cámara para un nuevo cliente"
+            >
+              <RotateCcw size={13} />
+              <span>Nuevo Cliente</span>
+            </button>
+
             {showSavedTab ? (
               <button
                 onClick={() => setShowSavedTab(false)}
-                className="bg-primary text-on-primary px-5 py-2.5 rounded-xl text-xs font-label uppercase tracking-wider font-bold transition-all shadow-md"
+                className="bg-primary text-on-primary px-4 py-2 rounded-xl text-xs font-label uppercase tracking-wider font-bold transition-all whitespace-nowrap shrink-0"
               >
                 Volver al Espejo
               </button>
             ) : (
               <button
                 onClick={() => setShowSavedTab(true)}
-                className="bg-surface-container-high hover:bg-primary/15 text-on-surface border border-outline-variant/20 px-4 py-2.5 rounded-xl text-xs font-label uppercase tracking-wider font-bold transition-all flex items-center gap-2"
+                className="bg-surface-container-high hover:bg-primary/15 text-on-surface border border-outline-variant/20 px-3.5 py-2 rounded-xl text-xs font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
-                <Heart size={14} className={savedLooks.length > 0 ? "fill-red-500 text-red-500" : "text-primary"} />
-                <span>Looks Guardados ({savedLooks.length})</span>
+                <Heart size={13} className={savedLooks.length > 0 ? "fill-red-500 text-red-500" : "text-primary"} />
+                <span>Guardados ({savedLooks.length})</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Hidden File & Camera Inputs */}
+        {/* Hidden File, Camera & Reference Photo Inputs */}
         <input
           type="file"
           ref={fileInputRef}
@@ -645,6 +1358,13 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
           accept="image/*"
           capture="user"
         />
+        <input
+          type="file"
+          ref={referenceInputRef}
+          onChange={handleReferencePhotoUpload}
+          className="hidden"
+          accept="image/*"
+        />
 
         <AnimatePresence mode="wait">
           {!showSavedTab ? (
@@ -657,32 +1377,14 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
             >
               {/* LEFT COLUMN: DIRECT CAMERA & VIRTUAL MIRROR */}
               <div className="lg:col-span-7 space-y-4">
-                <div
-                  ref={mirrorContainerRef}
-                  className="relative min-h-[540px] md:min-h-[660px] bg-surface-container-high rounded-2xl border border-outline-variant/20 overflow-hidden shadow-2xl select-none flex flex-col"
-                >
+                <div className="relative bg-surface-container-high rounded-2xl border border-outline-variant/20 overflow-hidden shadow-2xl select-none flex flex-col">
                   {isCameraOpen || !image ? (
-                    <div className="relative flex-1 bg-black flex flex-col min-h-[540px] md:min-h-[660px]">
-                      <video
-                        ref={videoRef}
-                        autoPlay
-                        playsInline
-                        muted
-                        className={`w-full h-full object-cover scale-x-[-1] flex-1 ${
-                          cameraStreamActive ? 'opacity-100' : 'opacity-0 absolute inset-0'
-                        }`}
-                      />
-
-                      {/* Face Framing Guide Overlay */}
-                      <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
-                        <div className="w-56 h-72 md:w-64 md:h-80 border-2 border-dashed border-primary/60 rounded-full shadow-[0_0_40px_rgba(0,0,0,0.6)]" />
-                      </div>
-
-                      {/* Top Action Bar inside Camera Mode */}
-                      <div className="absolute top-4 inset-x-4 flex items-center justify-between gap-2 z-20">
+                    <div className="flex flex-col">
+                      {/* Dedicated Top Chrome Bar (Outside camera feed so framing stays 100% clear) */}
+                      <div className="bg-surface border-b border-outline-variant/20 px-3 py-2.5 flex items-center justify-between gap-2">
                         <button
                           onClick={() => fileInputRef.current?.click()}
-                          className="bg-black/75 hover:bg-black text-white px-3.5 py-2 rounded-lg text-xs font-label uppercase tracking-wider border border-white/15 flex items-center gap-1.5 transition-all shadow-lg"
+                          className="bg-surface-container-high hover:bg-primary/15 text-on-surface px-3 py-2 rounded-lg text-xs font-label uppercase tracking-wider border border-outline-variant/25 flex items-center gap-1.5 transition-all"
                         >
                           <Upload size={14} className="text-primary" />
                           <span>Subir de Galería</span>
@@ -691,67 +1393,159 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                         {image && (
                           <button
                             onClick={stopCamera}
-                            className="bg-black/75 hover:bg-black text-white px-4 py-2 rounded-lg text-xs font-label uppercase tracking-wider border border-white/15"
+                            className="bg-surface-container-high hover:bg-primary/15 text-primary px-3.5 py-2 rounded-lg text-xs font-label uppercase tracking-wider font-bold border border-primary/30"
                           >
                             Ver mi Foto
                           </button>
                         )}
                       </div>
 
-                      {/* If browser/iframe needs one tap to grant camera permission or open native selfie camera */}
-                      {!cameraStreamActive ? (
-                        <div className="relative z-20 flex-1 flex flex-col items-center justify-center p-6 text-center">
-                          <div className="w-20 h-20 rounded-full bg-primary/15 border border-primary/40 flex items-center justify-center text-primary mb-5 shadow-xl">
-                            <Camera size={36} />
-                          </div>
-                          <h3 className="serif-display text-2xl md:text-3xl text-white mb-2">
-                            Cámara del Espejo Lista
-                          </h3>
-                          <p className="text-white/70 text-xs md:text-sm max-w-sm mb-6 leading-relaxed">
-                            Pulsa para encender tu cámara frontal o hacerte la foto al instante y probar cualquier corte o barba sobre tu rostro.
-                          </p>
-                          <div className="flex flex-col sm:flex-row items-center gap-3">
-                            <button
-                              onClick={() => startCamera(false)}
-                              className="bg-primary text-on-primary px-7 py-4 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:scale-105 transition-all flex items-center gap-2.5 shadow-xl"
-                            >
-                              <Camera size={16} />
-                              <span>Hacerme Foto Ahora</span>
-                            </button>
-                            <button
-                              onClick={() => fileInputRef.current?.click()}
-                              className="bg-white/10 hover:bg-white/15 text-white border border-white/20 px-5 py-4 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all flex items-center gap-2"
-                            >
-                              <Upload size={15} />
-                              <span>Elegir Foto</span>
-                            </button>
-                          </div>
+                      {/* Unobstructed 3:4 Camera Viewport */}
+                      <div className="relative w-full aspect-[3/4] max-h-[680px] bg-black flex flex-col overflow-hidden">
+                        <video
+                          ref={videoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          className={`w-full h-full object-cover scale-x-[-1] ${
+                            cameraStreamActive ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                          }`}
+                        />
+
+                        {/* Face Framing Guide Overlay */}
+                        <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
+                          <div className="w-56 h-72 md:w-64 md:h-80 border-2 border-dashed border-primary/50 rounded-full shadow-[0_0_40px_rgba(0,0,0,0.45)]" />
                         </div>
-                      ) : (
-                        /* Live Camera Shutter Controls */
-                        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2.5 z-20">
+
+                        {!cameraStreamActive && (
+                          <div className="relative z-20 flex-1 flex flex-col items-center justify-center p-6 text-center">
+                            <div className="w-20 h-20 rounded-full bg-primary/15 border border-primary/40 flex items-center justify-center text-primary mb-5 shadow-xl">
+                              <Camera size={36} />
+                            </div>
+                            <h3 className="serif-display text-2xl md:text-3xl text-white mb-2">
+                              Cámara del Espejo Lista
+                            </h3>
+                            <p className="text-white/70 text-xs md:text-sm max-w-sm mb-6 leading-relaxed">
+                              Pulsa para encender tu cámara frontal o hacerte la foto al instante y probar cualquier corte o barba sobre tu rostro.
+                            </p>
+                            <div className="flex flex-col sm:flex-row items-center gap-3">
+                              <button
+                                onClick={() => startCamera(false)}
+                                className="bg-primary text-on-primary px-7 py-4 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:scale-105 transition-all flex items-center gap-2.5 shadow-xl"
+                              >
+                                <Camera size={16} />
+                                <span>Hacerme Foto Ahora</span>
+                              </button>
+                              <button
+                                onClick={() => fileInputRef.current?.click()}
+                                className="bg-white/10 hover:bg-white/15 text-white border border-white/20 px-5 py-4 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all flex items-center gap-2"
+                              >
+                                <Upload size={15} />
+                                <span>Elegir Foto</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Dedicated Bottom Shutter Bar (Outside video frame) */}
+                      {cameraStreamActive && (
+                        <div className="bg-surface border-t border-outline-variant/20 py-3 px-4 flex items-center justify-center gap-4">
                           <button
                             onClick={capturePhoto}
-                            className="w-20 h-20 rounded-full bg-white border-4 border-primary flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shadow-2xl"
-                            title="Hacer Foto"
+                            className="bg-primary text-on-primary px-7 py-3 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 active:scale-95 transition-all shadow-lg flex items-center gap-2"
                           >
-                            <div className="w-14 h-14 rounded-full bg-primary/25 border border-black/20 flex items-center justify-center">
-                              <Camera size={24} className="text-black" />
-                            </div>
+                            <Camera size={16} />
+                            <span>Hacer Foto Ahora</span>
                           </button>
-                          <span className="text-white text-[11px] font-label uppercase tracking-widest bg-black/75 backdrop-blur-md px-3.5 py-1 rounded-full border border-white/10">
-                            Pulsa para Hacer tu Foto
-                          </span>
                         </div>
                       )}
                     </div>
                   ) : viewMode === 'single' ? (
-                    <div className="relative w-full flex-1 bg-black overflow-hidden flex flex-col min-h-[540px] md:min-h-[660px]">
-                      {/* Main Mirror Viewport */}
-                      <div className="relative flex-1 w-full h-full">
+                    <div className="flex flex-col w-full">
+                      {/* DEDICATED TOP TOOLBAR — Completely OUTSIDE the photo so hair & forehead are 100% unobstructed */}
+                      <div className="bg-surface border-b border-outline-variant/20 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() => startCamera(false)}
+                            className="bg-primary text-on-primary hover:bg-primary/90 px-3 py-1.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold flex items-center gap-1.5 transition-all"
+                          >
+                            <Camera size={13} />
+                            <span>Repetir</span>
+                          </button>
+
+                          <button
+                            onClick={() => fileInputRef.current?.click()}
+                            className="bg-surface-container-high hover:bg-primary/15 text-on-surface px-3 py-1.5 rounded-lg text-[11px] font-label uppercase tracking-wider border border-outline-variant/25 flex items-center gap-1.5 transition-all"
+                          >
+                            <Upload size={13} />
+                            <span>Subir</span>
+                          </button>
+                        </div>
+
+                        {showTryOn && activeGeneratedImage && !isGeneratingTryOn && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => setCompareMode(compareMode === 'slider' ? 'clean' : 'slider')}
+                              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold border transition-all flex items-center gap-1 ${
+                                compareMode === 'slider'
+                                  ? 'bg-primary text-on-primary border-primary'
+                                  : 'bg-surface-container-high text-on-surface border-outline-variant/25 hover:border-primary'
+                              }`}
+                            >
+                              <Columns size={13} />
+                              <span>{compareMode === 'slider' ? 'Cortina' : 'Comparar'}</span>
+                            </button>
+
+                            <button
+                              onClick={handleShareComparisonCard}
+                              disabled={isGeneratingShareCard}
+                              className="bg-surface-container-high hover:bg-primary hover:text-on-primary text-primary px-2.5 py-1.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold border border-primary/35 transition-all flex items-center gap-1"
+                              title="Compartir tarjeta comparativa Antes/Después por WhatsApp"
+                            >
+                              {isGeneratingShareCard ? <Loader2 size={13} className="animate-spin" /> : <Share2 size={13} />}
+                              <span className="hidden sm:inline">Compartir</span>
+                            </button>
+
+                            <button
+                              onClick={handleSaveLook}
+                              disabled={isSavingLook}
+                              className="bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface p-1.5 rounded-lg border border-outline-variant/25 transition-all disabled:opacity-50"
+                              title="Guardar en Mis Looks"
+                            >
+                              {isSavingLook ? (
+                                <Loader2 size={14} className="animate-spin" />
+                              ) : (
+                                <Heart
+                                  size={14}
+                                  className={
+                                    savedLooks.some(l => l.styleId === selectedOverlay && l.perspective === perspective)
+                                      ? "fill-red-500 text-red-500"
+                                      : ""
+                                  }
+                                />
+                              )}
+                            </button>
+
+                            <button
+                              onClick={handleDownloadLook}
+                              className="bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface p-1.5 rounded-lg border border-outline-variant/25 transition-all"
+                              title="Descargar imagen"
+                            >
+                              <Download size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 100% UNOBSTRUCTED 3:4 PHOTO VIEWPORT */}
+                      <div
+                        ref={mirrorContainerRef}
+                        className="relative w-full aspect-[3/4] max-h-[680px] bg-black overflow-hidden"
+                      >
                         {image && showTryOn && activeGeneratedImage && compareMode === 'slider' && !showOriginal ? (
                           <div
-                            className="relative w-full h-full min-h-[540px] md:min-h-[660px] cursor-ew-resize touch-none select-none"
+                            className="relative w-full h-full cursor-ew-resize touch-none select-none"
                             onPointerDown={(e) => {
                               isDraggingSliderRef.current = true;
                               e.currentTarget.setPointerCapture(e.pointerId);
@@ -787,10 +1581,11 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                               draggable={false}
                             />
 
-                            <div className="absolute top-16 left-4 bg-primary text-on-primary px-2.5 py-1 rounded text-[10px] font-label uppercase tracking-wider font-bold shadow pointer-events-none">
-                              Nuevo Look IA
+                            {/* Discreet labels at the very bottom corners (over shirt/shoulders — never covering hair or face) */}
+                            <div className="absolute bottom-2.5 left-3 bg-black/65 backdrop-blur-sm text-primary px-2 py-0.5 rounded text-[10px] font-label uppercase tracking-wider font-bold pointer-events-none">
+                              Nuevo Look
                             </div>
-                            <div className="absolute top-16 right-4 bg-black/70 text-white px-2.5 py-1 rounded text-[10px] font-label uppercase tracking-wider font-bold border border-white/15 pointer-events-none">
+                            <div className="absolute bottom-2.5 right-3 bg-black/65 backdrop-blur-sm text-white/90 px-2 py-0.5 rounded text-[10px] font-label uppercase tracking-wider font-bold pointer-events-none">
                               Tu Foto
                             </div>
 
@@ -799,8 +1594,8 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                               style={{ left: `${sliderPosRef.current}%` }}
                               className="absolute inset-y-0 w-0.5 bg-primary shadow-[0_0_12px_rgba(233,193,118,0.9)] pointer-events-none z-20 will-change-[left]"
                             >
-                              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-xl border-2 border-black">
-                                <Columns size={17} />
+                              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-xl border-2 border-black">
+                                <Columns size={16} />
                               </div>
                             </div>
                           </div>
@@ -811,90 +1606,17 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                                 ? activeGeneratedImage
                                 : image
                             }
-                            className="w-full h-full min-h-[540px] md:min-h-[660px] object-cover"
+                            className="w-full h-full object-cover"
                             alt="Vista del Espejo"
                           />
                         )}
+                      </div>
 
-                        {/* Top Mirror Action Bar: Repeat Photo, Upload, Save, Compare & Barber Card */}
-                        <div className="absolute top-4 inset-x-4 flex flex-wrap items-center justify-between gap-2 z-30">
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => startCamera(false)}
-                              className="bg-primary text-on-primary hover:bg-primary/90 px-3.5 py-2 rounded-lg text-xs font-label uppercase tracking-wider font-bold flex items-center gap-1.5 transition-all shadow-lg"
-                            >
-                              <Camera size={14} />
-                              <span>Repetir Foto</span>
-                            </button>
-
-                            <button
-                              onClick={() => fileInputRef.current?.click()}
-                              className="bg-black/75 hover:bg-black text-white px-3.5 py-2 rounded-lg text-xs font-label uppercase tracking-wider border border-white/15 flex items-center gap-1.5 transition-all shadow-lg"
-                            >
-                              <Upload size={14} />
-                              <span>Subir Otra</span>
-                            </button>
-
-                            {showTryOn && activeGeneratedImage && !isGeneratingTryOn && (
-                              <button
-                                onClick={handleSaveLook}
-                                disabled={isSavingLook}
-                                className="bg-black/75 hover:bg-primary hover:text-on-primary text-white px-3 py-2 rounded-lg text-xs font-label uppercase tracking-wider border border-white/15 transition-all shadow-lg flex items-center gap-1.5 disabled:opacity-50"
-                              >
-                                {isSavingLook ? (
-                                  <Loader2 size={14} className="animate-spin" />
-                                ) : (
-                                  <Heart
-                                    size={14}
-                                    className={
-                                      savedLooks.some(l => l.styleId === selectedOverlay && l.perspective === perspective)
-                                        ? "fill-red-500 text-red-500"
-                                        : ""
-                                    }
-                                  />
-                                )}
-                              </button>
-                            )}
-                          </div>
-
-                          {showTryOn && activeGeneratedImage && !isGeneratingTryOn && (
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => setCompareMode(compareMode === 'slider' ? 'clean' : 'slider')}
-                                className={`px-3.5 py-2 rounded-lg text-xs font-label uppercase tracking-wider font-bold border transition-all shadow-lg flex items-center gap-1.5 ${
-                                  compareMode === 'slider'
-                                    ? 'bg-primary text-on-primary border-primary'
-                                    : 'bg-black/75 text-white border-white/15 hover:border-primary'
-                                }`}
-                              >
-                                <Columns size={14} />
-                                <span>{compareMode === 'slider' ? 'Cortina A/D' : 'Comparar'}</span>
-                              </button>
-
-                              <button
-                                onClick={handleDownloadLook}
-                                className="bg-black/75 hover:bg-primary hover:text-on-primary text-white p-2 rounded-lg border border-white/15 transition-all shadow-lg"
-                                title="Descargar imagen en tu dispositivo"
-                              >
-                                <Download size={16} />
-                              </button>
-
-                              <button
-                                onClick={() => setShowBarberCardModal(true)}
-                                className="bg-black/75 hover:bg-primary hover:text-on-primary text-white px-3.5 py-2 rounded-lg text-xs font-label uppercase tracking-wider font-bold border border-white/15 transition-all shadow-lg flex items-center gap-1.5"
-                                title="Pantalla completa para mostrar a tu barbero"
-                              >
-                                <Maximize2 size={14} />
-                                <span className="hidden sm:inline">Ficha Barbero</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Bottom Perspective Bar (When a Try-On is active) */}
-                        {showTryOn && selectedOverlay && !isGeneratingTryOn && (
-                          <div className="absolute bottom-4 inset-x-4 flex flex-col sm:flex-row items-center justify-between gap-3 z-30">
-                            <div className="bg-black/80 backdrop-blur-xl p-1.5 rounded-xl border border-white/15 shadow-2xl flex items-center gap-1">
+                      {/* COMPACT BOTTOM BAR — Angles + Growth Simulator + Duel A/B */}
+                      {showTryOn && selectedOverlay && !isGeneratingTryOn && (
+                        <div className="bg-surface border-t border-outline-variant/20 px-3 py-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="bg-surface-container-high p-1 rounded-xl border border-outline-variant/20 flex items-center gap-1">
                               {(['front', 'side', 'back'] as const).map((angle) => {
                                 const label = angle === 'front' ? 'Frente' : angle === 'side' ? 'Perfil' : 'Nuca';
                                 const isCached =
@@ -910,18 +1632,18 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                                     onClick={() => {
                                       if (angle !== perspective) {
                                         if (angle !== 'front') setCompareMode('clean');
-                                        handleTryOn(selectedOverlay, angle);
+                                        handleTryOn(selectedOverlay, angle, false, undefined, 'fresh');
                                       }
                                     }}
-                                    className={`px-4 py-2 rounded-lg text-xs font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1.5 ${
+                                    className={`px-3 py-1 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1 ${
                                       perspective === angle
                                         ? 'bg-primary text-on-primary shadow'
-                                        : 'text-white/80 hover:text-white hover:bg-white/10'
+                                        : 'text-on-surface-variant hover:text-on-surface'
                                     }`}
                                   >
                                     <span>{label}</span>
                                     {isCached && (
-                                      <Check size={12} className={perspective === angle ? 'text-on-primary' : 'text-primary'} />
+                                      <Check size={10} className={perspective === angle ? 'text-on-primary' : 'text-primary'} />
                                     )}
                                   </button>
                                 );
@@ -929,15 +1651,162 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                             </div>
 
                             {Object.keys(generatedLooks).length > 1 && (
-                              <button
-                                onClick={() => setViewMode('gallery')}
-                                className="bg-black/80 backdrop-blur-xl text-white hover:text-primary px-4 py-2.5 rounded-xl border border-white/15 text-xs font-label uppercase tracking-wider font-bold shadow-xl transition-all"
-                              >
-                                Ver Mosaico ({Object.keys(generatedLooks).length})
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  onClick={openDuelMode}
+                                  className="bg-primary text-on-primary hover:bg-primary/90 px-3 py-1.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1"
+                                >
+                                  <Columns size={12} />
+                                  <span>Duelo A/B</span>
+                                </button>
+                                <button
+                                  onClick={() => setViewMode('gallery')}
+                                  className="bg-surface-container-high text-on-surface hover:text-primary px-2.5 py-1.5 rounded-lg border border-outline-variant/25 text-[11px] font-label uppercase font-bold transition-all"
+                                >
+                                  ({Object.keys(generatedLooks).length})
+                                </button>
+                              </div>
                             )}
                           </div>
-                        )}
+
+                          {perspective === 'front' && (
+                            <div className="pt-1.5 border-t border-outline-variant/15 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10px] font-label uppercase tracking-wider text-on-surface-variant flex items-center gap-1 font-bold">
+                                <Clock size={12} className="text-primary" />
+                                <span>Crecimiento:</span>
+                              </span>
+                              <div className="bg-surface-container-high p-1 rounded-xl border border-outline-variant/20 flex items-center gap-1">
+                                {(
+                                  [
+                                    { id: 'fresh', label: 'Día 1' },
+                                    { id: '2weeks', label: '+2 Sem' },
+                                    { id: '4weeks', label: '+4 Sem' }
+                                  ] as { id: GrowthStage; label: string }[]
+                                ).map((st) => {
+                                  const isStageCached =
+                                    st.id === 'fresh'
+                                      ? Boolean(generatedLooks[selectedOverlay])
+                                      : st.id === '2weeks'
+                                        ? Boolean(generatedLooks2Weeks[selectedOverlay])
+                                        : Boolean(generatedLooks4Weeks[selectedOverlay]);
+
+                                  return (
+                                    <button
+                                      key={st.id}
+                                      onClick={() => {
+                                        if (growthStage !== st.id) {
+                                          handleTryOn(selectedOverlay, 'front', false, undefined, st.id);
+                                        }
+                                      }}
+                                      className={`px-2.5 py-1 rounded-lg text-[10px] font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1 tabular-nums ${
+                                        growthStage === st.id
+                                          ? 'bg-primary text-on-primary shadow'
+                                          : 'text-on-surface-variant hover:text-on-surface'
+                                      }`}
+                                    >
+                                      <span>{st.label}</span>
+                                      {isStageCached && (
+                                        <Check size={10} className={growthStage === st.id ? 'text-on-primary' : 'text-primary'} />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : viewMode === 'duel' ? (
+                    /* A vs B Side-by-Side Look Duel */
+                    <div className="w-full h-full p-5 sm:p-6 overflow-y-auto bg-surface-container-low flex-1 flex flex-col">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div>
+                          <span className="text-[10px] font-label uppercase tracking-[0.2em] text-primary font-bold block">
+                            Comparativa Directa
+                          </span>
+                          <h4 className="serif-display text-xl text-on-surface">Duelo de Looks (A vs B)</h4>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={handleShareComparisonCard}
+                            disabled={isGeneratingShareCard}
+                            className="bg-primary text-on-primary hover:bg-primary/90 px-3 py-1.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1.5 shadow"
+                          >
+                            {isGeneratingShareCard ? <Loader2 size={13} className="animate-spin" /> : <Share2 size={13} />}
+                            <span>Enviar Comparativa por WhatsApp</span>
+                          </button>
+                          <button
+                            onClick={() => setViewMode('single')}
+                            className="text-xs font-label uppercase tracking-wider text-primary hover:underline flex items-center gap-1"
+                          >
+                            Espejo Único
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 sm:gap-4 flex-1">
+                        {[0, 1].map((slotIdx) => {
+                          const currentKey = duelPair[slotIdx];
+                          const isOriginalSlot = currentKey === '__original__';
+                          const imgSrc = isOriginalSlot ? image : generatedLooks[currentKey];
+                          const slotLabel = slotIdx === 0 ? 'Opción A' : 'Opción B';
+
+                          return (
+                            <div
+                              key={slotIdx}
+                              className="bg-surface rounded-xl border border-outline-variant/25 overflow-hidden flex flex-col shadow-lg"
+                            >
+                              <div className="p-2.5 border-b border-outline-variant/15 bg-surface-container-high">
+                                <span className="text-[10px] font-label uppercase tracking-widest text-primary font-bold block mb-1">
+                                  {slotLabel}
+                                </span>
+                                <select
+                                  value={currentKey}
+                                  onChange={(e) => {
+                                    const next: [string, string] = [...duelPair] as [string, string];
+                                    next[slotIdx] = e.target.value;
+                                    setDuelPair(next);
+                                  }}
+                                  className="w-full bg-surface border border-outline-variant/25 rounded-lg px-2 py-1.5 text-xs text-on-surface focus:border-primary outline-none"
+                                >
+                                  {image && <option value="__original__">Foto Original</option>}
+                                  {Object.keys(generatedLooks).map((k) => (
+                                    <option key={k} value={k}>
+                                      {getStyleName(k)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="relative aspect-[3/4] sm:aspect-[4/5] bg-black flex-1 overflow-hidden">
+                                {imgSrc && (
+                                  <img
+                                    src={imgSrc}
+                                    alt={isOriginalSlot ? 'Foto Original' : getStyleName(currentKey)}
+                                    className="w-full h-full object-cover"
+                                  />
+                                )}
+                              </div>
+
+                              <div className="p-2.5 bg-surface border-t border-outline-variant/15">
+                                <button
+                                  onClick={() => {
+                                    if (!isOriginalSlot) {
+                                      setSelectedOverlay(currentKey);
+                                      setPerspective('front');
+                                      setShowTryOn(true);
+                                    }
+                                    setViewMode('single');
+                                  }}
+                                  className="w-full bg-primary/15 hover:bg-primary text-primary hover:text-on-primary py-2 px-3 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all"
+                                >
+                                  {isOriginalSlot ? 'Ver Foto Original' : 'Elegir este Look'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ) : (
@@ -945,12 +1814,22 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                     <div className="w-full h-full p-6 overflow-y-auto bg-surface-container-low flex-1">
                       <div className="flex items-center justify-between mb-4">
                         <h4 className="serif-display text-xl text-on-surface">Comparativa de Looks Probados</h4>
-                        <button
-                          onClick={() => setViewMode('single')}
-                          className="text-xs font-label uppercase tracking-wider text-primary hover:underline flex items-center gap-1"
-                        >
-                          Volver al Espejo Único
-                        </button>
+                        <div className="flex items-center gap-3">
+                          {Object.keys(generatedLooks).length > 1 && (
+                            <button
+                              onClick={openDuelMode}
+                              className="text-xs font-label uppercase tracking-wider text-primary hover:underline font-bold"
+                            >
+                              Duelo A vs B
+                            </button>
+                          )}
+                          <button
+                            onClick={() => setViewMode('single')}
+                            className="text-xs font-label uppercase tracking-wider text-on-surface-variant hover:text-primary"
+                          >
+                            Espejo Único
+                          </button>
+                        </div>
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         {image && (
@@ -1021,345 +1900,644 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
                 <canvas ref={canvasRef} className="hidden" />
               </div>
 
-              {/* RIGHT COLUMN: CONTROLS, VISUAL SELECTOR, BARBER RECIPE & BOUTIQUE */}
-              <div className="lg:col-span-5 space-y-5">
-                {/* 1. Style Configurator + Integrated Category Tabs */}
-                <div className="bg-surface-container-high p-5 rounded-2xl border border-outline-variant/20 shadow-lg space-y-4">
-                  {/* Integrated Category Selector inside the panel */}
-                  <div className="grid grid-cols-3 gap-1 bg-surface p-1 rounded-xl border border-outline-variant/15">
-                    {(['both', 'hair', 'beard'] as const).map((cat) => (
-                      <button
-                        key={cat}
-                        onClick={() => handleCategoryChange(cat)}
-                        className={`py-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all ${
-                          category === cat
-                            ? 'bg-primary text-on-primary shadow'
-                            : 'text-on-surface-variant hover:text-on-surface'
-                        }`}
-                      >
-                        {cat === 'both' ? 'Pelo + Barba' : cat === 'hair' ? 'Solo Pelo' : 'Solo Barba'}
-                      </button>
-                    ))}
+              {/* RIGHT COLUMN: STREAMLINED 3-TAB PRACTICAL CONTROL PANEL */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="bg-surface-container-high p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-lg space-y-4">
+                  {/* Top 3-Tab Mode Selector: Catálogo | Asesoría IA | Foto Ref. */}
+                  <div className="grid grid-cols-3 gap-1 bg-surface p-1 rounded-xl border border-outline-variant/20">
+                    <button
+                      onClick={() => setActivePanelTab('catalog')}
+                      className={`py-2 px-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        activePanelTab === 'catalog'
+                          ? 'bg-primary text-on-primary shadow'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <Scissors size={13} />
+                      <span>Catálogo</span>
+                    </button>
+                    <button
+                      onClick={() => setActivePanelTab('pro')}
+                      className={`py-2 px-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        activePanelTab === 'pro'
+                          ? 'bg-primary text-on-primary shadow'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <Sparkles size={13} />
+                      <span>Asesoría IA</span>
+                    </button>
+                    <button
+                      onClick={() => setActivePanelTab('reference')}
+                      className={`py-2 px-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+                        activePanelTab === 'reference'
+                          ? 'bg-primary text-on-primary shadow'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      <ImagePlus size={13} />
+                      <span>Foto Ref.</span>
+                    </button>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1">
-                    <h3 className="serif-display text-lg text-on-surface">
-                      Elige tu Estilo en el Espejo
-                    </h3>
-                    <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-primary font-bold">
-                      <span>{estimates.duration} min</span>
-                      <span>·</span>
-                      <span>€{estimates.price}</span>
-                    </div>
-                  </div>
-
-                  {/* Visual Thumbnail Strip for Haircuts */}
-                  {(category === 'hair' || category === 'both') && (
-                    <div>
-                      <label className="text-xs font-label uppercase tracking-wider text-on-surface-variant mb-2 block">
-                        Corte de Pelo: <span className="text-primary font-bold">{HAIRCUT_STYLES.find(s => s.id === selectedHairId)?.name}</span>
-                      </label>
-                      <div className="grid grid-cols-3 gap-2 max-h-44 overflow-y-auto pr-1 [scrollbar-width:thin]">
-                        {HAIRCUT_STYLES.map((style) => {
-                          const isSelected = selectedHairId === style.id;
-                          return (
+                  {/* TAB 1: CATÁLOGO DIRECTO (2-TAP WORKFLOW) */}
+                  {activePanelTab === 'catalog' && (
+                    <div className="space-y-3.5">
+                      {/* Category Switch + Live Price/Duration */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 bg-surface p-1 rounded-lg border border-outline-variant/15">
+                          {(['both', 'hair', 'beard'] as const).map((cat) => (
                             <button
-                              key={style.id}
-                              onClick={() => setSelectedHairId(style.id)}
-                              className={`group relative rounded-xl overflow-hidden border text-left transition-all ${
-                                isSelected
-                                  ? 'border-primary ring-2 ring-primary/30'
-                                  : 'border-outline-variant/20 hover:border-primary/50 opacity-80 hover:opacity-100'
-                              }`}
-                            >
-                              <div className="h-16 w-full bg-black relative">
-                                <img
-                                  src={style.image}
-                                  alt={style.name}
-                                  className="w-full h-full object-cover"
-                                  referrerPolicy="no-referrer"
-                                />
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                                <span className="absolute bottom-1.5 inset-x-1.5 text-[10px] font-medium text-white leading-tight line-clamp-1">
-                                  {style.name.split('/')[0].trim()}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Visual Thumbnail Strip for Beards */}
-                  {(category === 'beard' || category === 'both') && (
-                    <div>
-                      <label className="text-xs font-label uppercase tracking-wider text-on-surface-variant mb-2 block">
-                        Estilo de Barba: <span className="text-primary font-bold">{BEARD_STYLES.find(s => s.id === selectedBeardId)?.name}</span>
-                      </label>
-                      <div className="grid grid-cols-3 gap-2 max-h-40 overflow-y-auto pr-1 [scrollbar-width:thin]">
-                        {BEARD_STYLES.map((style) => {
-                          const isSelected = selectedBeardId === style.id;
-                          return (
-                            <button
-                              key={style.id}
-                              onClick={() => setSelectedBeardId(style.id)}
-                              className={`group relative rounded-xl overflow-hidden border text-left transition-all ${
-                                isSelected
-                                  ? 'border-primary ring-2 ring-primary/30'
-                                  : 'border-outline-variant/20 hover:border-primary/50 opacity-80 hover:opacity-100'
-                              }`}
-                            >
-                              <div className="h-16 w-full bg-black relative">
-                                <img
-                                  src={style.image}
-                                  alt={style.name}
-                                  className="w-full h-full object-cover"
-                                  referrerPolicy="no-referrer"
-                                />
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                                <span className="absolute bottom-1.5 inset-x-1.5 text-[10px] font-medium text-white leading-tight line-clamp-1">
-                                  {style.name.split('/')[0].trim()}
-                                </span>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Quick Barber Modifiers */}
-                  <div className="pt-3 border-t border-outline-variant/15 space-y-3">
-                    <div className="flex items-center gap-1.5 text-xs font-label uppercase tracking-wider text-on-surface-variant font-bold">
-                      <SlidersHorizontal size={13} className="text-primary" />
-                      <span>Ajustes Rápidos de Barbería</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <span className="text-[11px] text-on-surface-variant block mb-1">Altura del Degradado</span>
-                        <div className="grid grid-cols-4 gap-1 bg-surface p-1 rounded-lg border border-outline-variant/15">
-                          {(['estandar', 'bajo', 'medio', 'alto'] as const).map((h) => (
-                            <button
-                              key={h}
-                              onClick={() => setFadeHeight(h)}
-                              className={`py-1.5 rounded text-[10px] font-label uppercase transition-all ${
-                                fadeHeight === h
-                                  ? 'bg-primary text-on-primary font-bold'
+                              key={cat}
+                              onClick={() => handleCategoryChange(cat)}
+                              className={`px-2.5 py-1 rounded-md text-[10px] font-label uppercase tracking-wider font-bold transition-all ${
+                                category === cat
+                                  ? 'bg-primary/20 text-primary'
                                   : 'text-on-surface-variant hover:text-on-surface'
                               }`}
                             >
-                              {h === 'estandar' ? 'Base' : h}
+                              {cat === 'both' ? 'Pelo + Barba' : cat === 'hair' ? 'Pelo' : 'Barba'}
                             </button>
                           ))}
                         </div>
-                      </div>
 
-                      <div>
-                        <span className="text-[11px] text-on-surface-variant block mb-1">Acabado / Textura</span>
-                        <div className="grid grid-cols-3 gap-1 bg-surface p-1 rounded-lg border border-outline-variant/15">
-                          {(['natural', 'texturizado', 'pulido'] as const).map((f) => (
-                            <button
-                              key={f}
-                              onClick={() => setFinishType(f)}
-                              className={`py-1.5 rounded text-[10px] font-label uppercase transition-all ${
-                                finishType === f
-                                  ? 'bg-primary text-on-primary font-bold'
-                                  : 'text-on-surface-variant hover:text-on-surface'
-                              }`}
-                            >
-                              {f === 'texturizado' ? 'Textura' : f}
-                            </button>
-                          ))}
+                        <div className="text-xs font-mono tabular-nums text-primary font-bold whitespace-nowrap">
+                          {estimates.duration} min · €{estimates.price}
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        onClick={() => setGrayCamouflage(!grayCamouflage)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-label transition-all flex items-center gap-2 ${
-                          grayCamouflage
-                            ? 'border-primary bg-primary/15 text-primary font-bold'
-                            : 'border-outline-variant/20 bg-surface text-on-surface-variant hover:text-on-surface'
-                        }`}
-                      >
-                        <CheckCircle2 size={14} />
-                        <span>Incluir Camuflaje de Canas (+10€)</span>
-                      </button>
-                    </div>
+                      {/* Scrollable Visual Style Grids so Primary CTA stays immediately reachable */}
+                      <div className="space-y-4 max-h-[370px] overflow-y-auto pr-1">
+                        {(category === 'hair' || category === 'both') && (
+                          <div>
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-[11px] font-label uppercase tracking-wider text-on-surface-variant">
+                                Pelo: <strong className="text-primary">{HAIRCUT_STYLES.find(s => s.id === selectedHairId)?.name.split('/')[0]}</strong>
+                              </span>
+                              {ageGroup !== 'auto' && (
+                                <button
+                                  onClick={() => setFilterByAge(!filterByAge)}
+                                  className="text-[10px] font-label uppercase text-primary hover:underline font-bold"
+                                >
+                                  {filterByAge ? 'Ver todos' : `Solo ${ageGroup}`}
+                                </button>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-3 gap-2">
+                              {visibleHaircuts.map((style) => {
+                                const isSelected = selectedHairId === style.id;
+                                const isFullBodyShot = style.id === 'flow';
+                                return (
+                                  <button
+                                    key={style.id}
+                                    onClick={() => {
+                                      setSelectedHairId(style.id);
+                                      setUseCustomReference(false);
+                                    }}
+                                    className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
+                                      isSelected
+                                        ? 'border-primary ring-2 ring-primary/40 shadow-md'
+                                        : 'border-outline-variant/25 hover:border-primary/50 opacity-90 hover:opacity-100'
+                                    }`}
+                                  >
+                                    <div className="aspect-[4/4.2] w-full bg-black relative overflow-hidden">
+                                      <img
+                                        src={style.image}
+                                        alt={style.name}
+                                        className={`w-full h-full object-cover ${
+                                          isFullBodyShot
+                                            ? 'object-[50%_6%] scale-[2.25] origin-top'
+                                            : 'object-top'
+                                        } group-hover:scale-105 transition-transform duration-300`}
+                                        referrerPolicy="no-referrer"
+                                      />
+                                    </div>
+                                    <div
+                                      className={`px-1.5 py-1.5 w-full border-t transition-colors ${
+                                        isSelected
+                                          ? 'bg-primary/15 border-primary/30 text-primary'
+                                          : 'bg-surface border-outline-variant/15 text-on-surface'
+                                      }`}
+                                    >
+                                      <span className="block text-[10px] font-bold leading-tight truncate">
+                                        {style.name.split('/')[0].trim()}
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
-                    <input
-                      type="text"
-                      value={customInstructions}
-                      onChange={(e) => setCustomInstructions(e.target.value)}
-                      placeholder="Nota opcional (ej: raya a la izquierda, patilla en punta...)"
-                      className="w-full bg-surface border border-outline-variant/20 rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-all"
-                    />
+                        {(category === 'beard' || category === 'both') && (
+                          <div>
+                            <span className="text-[11px] font-label uppercase tracking-wider text-on-surface-variant mb-2 block">
+                              Barba: <strong className="text-primary">{BEARD_STYLES.find(s => s.id === selectedBeardId)?.name.split('/')[0]}</strong>
+                            </span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {visibleBeards.map((style) => {
+                                const isSelected = selectedBeardId === style.id;
+                                return (
+                                  <button
+                                    key={style.id}
+                                    onClick={() => {
+                                      setSelectedBeardId(style.id);
+                                      setUseCustomReference(false);
+                                    }}
+                                    className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
+                                      isSelected
+                                        ? 'border-primary ring-2 ring-primary/40 shadow-md'
+                                        : 'border-outline-variant/25 hover:border-primary/50 opacity-90 hover:opacity-100'
+                                    }`}
+                                  >
+                                    <div className="aspect-square w-full bg-black relative overflow-hidden">
+                                      <img
+                                        src={style.image}
+                                        alt={style.name}
+                                        className={`w-full h-full object-cover ${
+                                          style.id === 'beard-clean-shave' ? 'object-[50%_35%]' : 'object-[50%_65%]'
+                                        } group-hover:scale-105 transition-transform duration-300`}
+                                        referrerPolicy="no-referrer"
+                                      />
+                                    </div>
+                                    <div
+                                      className={`px-1.5 py-1.5 w-full border-t transition-colors ${
+                                        isSelected
+                                          ? 'bg-primary/15 border-primary/30 text-primary'
+                                          : 'bg-surface border-outline-variant/15 text-on-surface'
+                                      }`}
+                                    >
+                                      <span className="block text-[10px] font-bold leading-tight truncate">
+                                        {style.name.split('/')[0].trim()}
+                                      </span>
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                      {/* SINGLE PROMINENT PRIMARY CTA */}
                       <button
                         onClick={() => handleTryOn(activeStyleKey, perspective, true)}
                         disabled={isGeneratingTryOn}
-                        className="bg-primary text-on-primary py-3.5 px-4 rounded-xl font-label uppercase text-xs tracking-wider font-bold hover:bg-primary/90 transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-40"
+                        className="w-full bg-primary text-on-primary py-3.5 px-4 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-40"
                       >
                         {isGeneratingTryOn ? <Loader2 size={15} className="animate-spin" /> : <Scissors size={15} />}
                         <span>Probar en el Espejo</span>
                       </button>
 
-                      <button
-                        onClick={handleAnalyze}
-                        disabled={isAnalyzing}
-                        className="bg-surface hover:bg-primary/15 text-primary border border-primary/40 py-3.5 px-4 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all flex items-center justify-center gap-2 disabled:opacity-40"
-                      >
-                        {isAnalyzing ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
-                        <span>Diagnóstico Visagismo</span>
-                      </button>
-                    </div>
-                  </div>
+                      {/* COLLAPSIBLE ACCORDION: AJUSTES Y EXTRAS (Closed by default) */}
+                      <div className="border-t border-outline-variant/15 pt-2.5">
+                        <button
+                          onClick={() => setShowExtrasPanel(!showExtrasPanel)}
+                          className="w-full flex items-center justify-between text-xs font-label uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors py-1"
+                        >
+                          <span className="flex items-center gap-1.5 font-bold">
+                            <SlidersHorizontal size={13} className="text-primary" />
+                            <span>Ajustes y Extras (Degradado, Cejas, Canas)</span>
+                            {activeModifiersCount > 0 && (
+                              <span className="bg-primary text-on-primary text-[10px] px-1.5 py-0.5 rounded font-mono">
+                                {activeModifiersCount}
+                              </span>
+                            )}
+                          </span>
+                          <ChevronDown
+                            size={15}
+                            className={`transition-transform ${showExtrasPanel ? 'rotate-180 text-primary' : ''}`}
+                          />
+                        </button>
 
-                  {/* AI Visagism Results (when triggered) */}
-                  {analysis && (
-                    <div className="pt-3 border-t border-outline-variant/15 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-primary uppercase tracking-wider">
-                          Rostro {analysis.faceShape} · Pelo {analysis.hairType}
-                        </span>
+                        {showExtrasPanel && (
+                          <div className="pt-3 space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div>
+                                <span className="text-[10px] text-on-surface-variant block mb-1">Degradado</span>
+                                <div className="grid grid-cols-4 gap-1 bg-surface p-1 rounded-lg border border-outline-variant/15">
+                                  {(['estandar', 'bajo', 'medio', 'alto'] as const).map((h) => (
+                                    <button
+                                      key={h}
+                                      onClick={() => setFadeHeight(h)}
+                                      className={`py-1 rounded text-[10px] font-label uppercase transition-all ${
+                                        fadeHeight === h
+                                          ? 'bg-primary text-on-primary font-bold'
+                                          : 'text-on-surface-variant hover:text-on-surface'
+                                      }`}
+                                    >
+                                      {h === 'estandar' ? 'Base' : h}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <div>
+                                <span className="text-[10px] text-on-surface-variant block mb-1">Acabado</span>
+                                <div className="grid grid-cols-3 gap-1 bg-surface p-1 rounded-lg border border-outline-variant/15">
+                                  {(['natural', 'texturizado', 'pulido'] as const).map((f) => (
+                                    <button
+                                      key={f}
+                                      onClick={() => setFinishType(f)}
+                                      className={`py-1 rounded text-[10px] font-label uppercase transition-all ${
+                                        finishType === f
+                                          ? 'bg-primary text-on-primary font-bold'
+                                          : 'text-on-surface-variant hover:text-on-surface'
+                                      }`}
+                                    >
+                                      {f === 'texturizado' ? 'Textura' : f}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {BARBER_EXTRAS.map((extra) => {
+                                const isSelected = selectedExtraIds.includes(extra.id);
+                                return (
+                                  <button
+                                    key={extra.id}
+                                    onClick={() => toggleExtra(extra.id)}
+                                    className={`p-2 rounded-lg border text-left transition-all flex items-center justify-between gap-1.5 ${
+                                      isSelected
+                                        ? 'border-primary bg-primary/12 text-on-surface'
+                                        : 'border-outline-variant/20 bg-surface text-on-surface-variant hover:border-primary/40'
+                                    }`}
+                                  >
+                                    <span className="text-[11px] font-bold truncate">{extra.shortName}</span>
+                                    <span className="text-[10px] font-mono tabular-nums text-primary font-bold shrink-0">
+                                      +€{extra.price}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <input
+                              type="text"
+                              value={customInstructions}
+                              onChange={(e) => setCustomInstructions(e.target.value)}
+                              placeholder="Nota opcional (ej: raya a la izquierda, patilla en punta...)"
+                              className="w-full bg-surface border border-outline-variant/20 rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                            />
+                          </div>
+                        )}
                       </div>
-                      <p className="font-body text-xs text-on-surface-variant italic leading-relaxed">
-                        "{analysis.advice}"
-                      </p>
-                      {analysis.recommendations && analysis.recommendations.length > 0 && (
-                        <div className="grid grid-cols-1 gap-1.5 pt-1">
-                          {analysis.recommendations.map((rec, idx) => (
-                            <button
-                              key={rec.styleId}
-                              onClick={() => handleTryOn(rec.styleId)}
-                              disabled={isGeneratingTryOn}
-                              className={`w-full text-left p-2 rounded-lg border transition-all flex items-center justify-between gap-2 ${
-                                selectedOverlay === rec.styleId
-                                  ? 'border-primary bg-primary/10'
-                                  : 'border-outline-variant/15 bg-surface hover:border-primary/40'
-                              }`}
-                            >
-                              <span className="text-xs font-bold text-on-surface truncate">
-                                <span className="text-primary font-mono mr-1.5">0{idx + 1}.</span>
-                                {getStyleName(rec.styleId)}
-                              </span>
-                              <span className="text-[10px] font-label uppercase tracking-wider text-primary font-bold shrink-0">
-                                {generatedLooks[rec.styleId] ? 'Ver' : 'Probar'}
-                              </span>
-                            </button>
-                          ))}
+                    </div>
+                  )}
+
+                  {/* TAB 2: ASESORÍA BARBERO PRO IA */}
+                  {activePanelTab === 'pro' && (
+                    <div className="space-y-3.5">
+                      <div className="bg-surface p-3.5 rounded-xl border border-outline-variant/15 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-label uppercase tracking-wider text-primary font-bold flex items-center gap-1.5">
+                            <Award size={13} />
+                            <span>Tu Perfil Rápido</span>
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {(['both', 'hair', 'beard'] as const).map((cat) => (
+                              <button
+                                key={cat}
+                                onClick={() => handleCategoryChange(cat)}
+                                className={`px-2 py-0.5 rounded text-[10px] font-label uppercase font-bold ${
+                                  category === cat
+                                    ? 'bg-primary text-on-primary'
+                                    : 'text-on-surface-variant hover:text-on-surface'
+                                }`}
+                              >
+                                {cat === 'both' ? 'Todo' : cat === 'hair' ? 'Pelo' : 'Barba'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="text-[10px] font-label uppercase tracking-wider text-on-surface-variant block mb-1">
+                            Edad
+                          </span>
+                          <div className="grid grid-cols-5 gap-1 bg-surface-container-high p-1 rounded-lg border border-outline-variant/15">
+                            {AGE_GROUPS.map((grp) => (
+                              <button
+                                key={grp.id}
+                                onClick={() => {
+                                  setAgeGroup(grp.id);
+                                  if (grp.id === 'auto') setFilterByAge(false);
+                                }}
+                                className={`py-1.5 rounded text-[10px] font-label uppercase transition-all tabular-nums ${
+                                  ageGroup === grp.id
+                                    ? 'bg-primary text-on-primary font-bold'
+                                    : 'text-on-surface-variant hover:text-on-surface'
+                                }`}
+                              >
+                                {grp.shortLabel}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <span className="text-[10px] font-label uppercase tracking-wider text-on-surface-variant block mb-1">
+                              Estilo
+                            </span>
+                            <div className="grid grid-cols-3 gap-1 bg-surface-container-high p-1 rounded-lg border border-outline-variant/15">
+                              {STYLE_VIBES.map((v) => (
+                                <button
+                                  key={v.id}
+                                  onClick={() => setStyleVibe(v.id)}
+                                  className={`py-1 rounded text-[10px] font-label transition-all ${
+                                    styleVibe === v.id
+                                      ? 'bg-primary text-on-primary font-bold'
+                                      : 'text-on-surface-variant hover:text-on-surface'
+                                  }`}
+                                >
+                                  {v.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] font-label uppercase tracking-wider text-on-surface-variant block mb-1">
+                              Peinado Diario
+                            </span>
+                            <div className="grid grid-cols-3 gap-1 bg-surface-container-high p-1 rounded-lg border border-outline-variant/15">
+                              {MAINTENANCE_LEVELS.map((m) => (
+                                <button
+                                  key={m.id}
+                                  onClick={() => setMaintenanceLevel(m.id)}
+                                  className={`py-1.5 rounded text-[10px] font-label transition-all ${
+                                    maintenanceLevel === m.id
+                                      ? 'bg-primary text-on-primary font-bold'
+                                      : 'text-on-surface-variant hover:text-on-surface'
+                                  }`}
+                                  title={m.hint}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          onClick={handleAnalyze}
+                          disabled={isAnalyzing}
+                          className="w-full bg-primary text-on-primary py-3 px-4 rounded-xl font-label uppercase text-xs tracking-wider font-bold hover:bg-primary/90 transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-40"
+                        >
+                          {isAnalyzing ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                          <span>Analizar y Recomendar mi Look</span>
+                        </button>
+                      </div>
+
+                      {analysis && (
+                        <div className="bg-surface p-4 rounded-xl border border-primary/35 space-y-3">
+                          <div>
+                            <span className="text-[10px] font-label uppercase tracking-[0.2em] text-primary font-bold block">
+                              Veredicto del Barbero Pro
+                            </span>
+                            <p className="text-[11px] text-on-surface-variant">
+                              Rostro {analysis.faceShape} · {analysis.hairType}
+                            </p>
+                            <h4 className="serif-display text-base text-on-surface leading-snug pt-1">
+                              {analysis.proVerdict?.headline || analysis.advice}
+                            </h4>
+                          </div>
+
+                          {analysis.recommendations && analysis.recommendations.length > 0 && (
+                            <div className="space-y-1.5">
+                              {analysis.recommendations.map((rec, idx) => (
+                                <button
+                                  key={rec.styleId}
+                                  onClick={() => handleTryOn(rec.styleId)}
+                                  disabled={isGeneratingTryOn}
+                                  className={`w-full text-left p-2.5 rounded-lg border transition-all flex items-start justify-between gap-2 ${
+                                    selectedOverlay === rec.styleId
+                                      ? 'border-primary bg-primary/10'
+                                      : 'border-outline-variant/20 bg-surface-container-low hover:border-primary/45'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <span className="text-[10px] font-label uppercase tracking-wider text-primary font-bold block">
+                                      0{idx + 1} · {rec.tag || 'Recomendado'}
+                                    </span>
+                                    <span className="text-xs font-bold text-on-surface block truncate">
+                                      {getStyleName(rec.styleId)}
+                                    </span>
+                                    {rec.reason && (
+                                      <span className="text-[11px] text-on-surface-variant leading-snug block mt-0.5">
+                                        {rec.reason}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="text-[10px] font-label uppercase text-primary font-bold shrink-0 pt-0.5">
+                                    {generatedLooks[rec.styleId] ? 'Ver' : 'Probar'}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {analysis.recommendedExtras && analysis.recommendedExtras.length > 0 && (
+                            <div className="pt-2 border-t border-outline-variant/15 flex flex-wrap gap-1.5">
+                              {analysis.recommendedExtras
+                                .map(id => BARBER_EXTRAS.find(e => e.id === id))
+                                .filter(Boolean)
+                                .map((extra) => {
+                                  if (!extra) return null;
+                                  const isActive = selectedExtraIds.includes(extra.id);
+                                  return (
+                                    <button
+                                      key={extra.id}
+                                      onClick={() => toggleExtra(extra.id)}
+                                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-all flex items-center gap-1 ${
+                                        isActive
+                                          ? 'border-primary bg-primary text-on-primary font-bold'
+                                          : 'border-outline-variant/25 bg-surface-container-high text-on-surface hover:border-primary/50'
+                                      }`}
+                                    >
+                                      {isActive ? <Check size={11} /> : <Plus size={11} />}
+                                      <span>{extra.shortName}</span>
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* TAB 3: FOTO DE REFERENCIA (INSTAGRAM / GALERÍA) */}
+                  {activePanelTab === 'reference' && (
+                    <div className="bg-surface p-4 rounded-xl border border-primary/30 space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-label uppercase tracking-wider text-primary font-bold flex items-center gap-1.5">
+                          <ImagePlus size={14} />
+                          <span>Probar Foto de Referencia</span>
+                        </span>
+                        <button
+                          onClick={() => referenceInputRef.current?.click()}
+                          disabled={isAnalyzingReference}
+                          className="bg-primary text-on-primary px-3 py-1.5 rounded-lg text-[10px] font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1.5 shrink-0"
+                        >
+                          {isAnalyzingReference ? (
+                            <>
+                              <Loader2 size={12} className="animate-spin" />
+                              <span>Leyendo...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Upload size={12} />
+                              <span>{referenceImage ? 'Cambiar' : 'Subir Foto'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {!referenceImage && !isAnalyzingReference && (
+                        <button
+                          onClick={() => referenceInputRef.current?.click()}
+                          className="w-full py-8 px-4 border-2 border-dashed border-outline-variant/30 hover:border-primary/60 rounded-xl text-center space-y-2 transition-colors"
+                        >
+                          <Upload size={24} className="text-primary mx-auto" />
+                          <p className="text-xs text-on-surface font-semibold">
+                            Sube cualquier corte de Instagram o Pinterest
+                          </p>
+                          <p className="text-[11px] text-on-surface-variant">
+                            La IA extrae la receta de máquina y tijera y te lo prueba en el espejo.
+                          </p>
+                        </button>
+                      )}
+
+                      {referenceImage && (
+                        <div className="flex items-start gap-3">
+                          <img
+                            src={referenceImage}
+                            alt="Referencia"
+                            className="w-16 h-20 rounded-lg object-cover border border-primary/40 shrink-0 bg-black"
+                          />
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            {isAnalyzingReference ? (
+                              <p className="text-xs text-primary font-medium">
+                                Analizando números de máquina y tijera...
+                              </p>
+                            ) : referenceAnalysis ? (
+                              <>
+                                <span className="text-xs font-bold text-on-surface block">
+                                  {referenceAnalysis.styleName}
+                                </span>
+                                <span className="text-[11px] text-on-surface-variant block leading-snug">
+                                  {referenceAnalysis.summary}
+                                </span>
+                                <div className="flex items-center gap-2 pt-1">
+                                  <button
+                                    onClick={() => handleTryOn('custom-reference', 'front', true)}
+                                    disabled={isGeneratingTryOn}
+                                    className="bg-primary text-on-primary px-3 py-1.5 rounded-lg text-[10px] font-label uppercase tracking-wider font-bold hover:bg-primary/90 transition-all"
+                                  >
+                                    Probar en Mí
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setReferenceImage(null);
+                                      setReferenceAnalysis(null);
+                                      setUseCustomReference(false);
+                                    }}
+                                    className="text-[10px] text-on-surface-variant hover:text-red-400 font-label uppercase"
+                                  >
+                                    Quitar
+                                  </button>
+                                </div>
+                              </>
+                            ) : null}
+                          </div>
                         </div>
                       )}
                     </div>
                   )}
                 </div>
 
-                {/* 2. Barber Technical Blueprint Card ("Ficha Técnica para tu Barbero") */}
-                <div className="bg-surface-container-low p-5 rounded-2xl border border-primary/25 space-y-4">
+                {/* 2. COMPACT BARBER RECIPE CARD + 2 CLEAR ACTIONS */}
+                <div className="bg-surface-container-low p-4 rounded-2xl border border-primary/25 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <FileText size={16} className="text-primary" />
-                      <h4 className="serif-display text-base text-on-surface font-bold">
-                        Ficha Técnica para tu Barbero
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText size={15} className="text-primary shrink-0" />
+                      <h4 className="serif-display text-sm sm:text-base text-on-surface font-bold truncate">
+                        Receta: {activeRecipe.title}
                       </h4>
                     </div>
                     <button
                       onClick={() => setShowBarberCardModal(true)}
-                      className="text-xs font-label uppercase tracking-wider text-primary hover:underline flex items-center gap-1"
+                      className="text-[11px] font-label uppercase tracking-wider text-primary hover:underline flex items-center gap-1 shrink-0 font-bold"
                     >
                       <Maximize2 size={12} />
                       <span>Ampliar</span>
                     </button>
                   </div>
 
-                  <div className="space-y-2 text-xs bg-surface p-3.5 rounded-xl border border-outline-variant/15">
+                  <div className="space-y-1.5 text-xs bg-surface p-3 rounded-xl border border-outline-variant/15">
                     <div>
-                      <span className="text-on-surface-variant font-bold">Máquina / Laterales: </span>
+                      <span className="text-on-surface-variant font-bold">Máquina: </span>
                       <span className="text-on-surface tabular-nums">{activeRecipe.clipperGuard}</span>
                     </div>
                     <div>
-                      <span className="text-on-surface-variant font-bold">Tijera / Zona Superior: </span>
+                      <span className="text-on-surface-variant font-bold">Tijera: </span>
                       <span className="text-on-surface tabular-nums">{activeRecipe.scissorWork}</span>
                     </div>
                     <div>
-                      <span className="text-on-surface-variant font-bold">Contornos y Navaja: </span>
+                      <span className="text-on-surface-variant font-bold">Contornos: </span>
                       <span className="text-on-surface">{activeRecipe.contours}</span>
                     </div>
-                    <div className="flex items-center justify-between pt-1.5 border-t border-outline-variant/10 text-primary">
-                      <span className="font-bold">Frecuencia óptima de retoque:</span>
-                      <span className="font-mono tabular-nums font-bold">{activeRecipe.maintenanceDays}</span>
-                    </div>
-                    {analysis?.barberTechnicalTip && (
-                      <div className="pt-1.5 border-t border-outline-variant/10 text-on-surface-variant italic">
-                        <strong className="text-primary not-italic">Ajuste craneal IA: </strong>
-                        {analysis.barberTechnicalTip}
-                      </div>
-                    )}
                   </div>
 
-                  {/* Recommended Boutique Product for this Style */}
-                  {recommendedProducts.length > 0 && (
-                    <div className="pt-1">
-                      <span className="text-[11px] font-label uppercase tracking-wider text-on-surface-variant block mb-2">
-                        Producto de Mantenimiento Recomendado:
-                      </span>
-                      {recommendedProducts.slice(0, 1).map((prod) => (
-                        <div
-                          key={prod.id}
-                          className="flex items-center justify-between gap-3 bg-surface p-2.5 rounded-xl border border-outline-variant/15"
-                        >
-                          <div className="flex items-center gap-3 min-w-0">
-                            <img
-                              src={prod.image}
-                              alt={prod.name}
-                              className="w-11 h-11 rounded-lg object-cover shrink-0 bg-black"
-                              referrerPolicy="no-referrer"
-                            />
-                            <div className="min-w-0">
-                              <h5 className="text-xs font-bold text-on-surface truncate">{prod.name}</h5>
-                              <span className="text-xs font-mono tabular-nums text-primary font-bold">
-                                €{prod.price}
-                              </span>
-                            </div>
-                          </div>
-                          <button
-                            onClick={() => {
-                              addItemToCart(prod);
-                              setAddedProductId(prod.id);
-                              setTimeout(() => setAddedProductId(null), 2000);
-                            }}
-                            className="bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface border border-outline-variant/30 px-3 py-2 rounded-lg text-xs font-label uppercase tracking-wider font-bold transition-all flex items-center gap-1.5 shrink-0"
-                          >
-                            {addedProductId === prod.id ? (
-                              <>
-                                <Check size={13} className="text-primary" />
-                                <span>Añadido</span>
-                              </>
-                            ) : (
-                              <>
-                                <ShoppingBag size={13} />
-                                <span>Añadir</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      data-custom-booking
+                      onClick={() => onBookStyle(currentStyleForRecipe, selectedExtraIds)}
+                      className="bg-gradient-to-r from-primary to-primary-container text-on-primary py-3 px-3 rounded-xl font-label uppercase text-[11px] tracking-wider font-bold hover:opacity-95 transition-all shadow-lg flex items-center justify-center gap-1.5"
+                    >
+                      <Scissors size={14} />
+                      <span>Reservar (€{estimates.price})</span>
+                    </button>
 
-                  {/* Primary Booking CTA */}
-                  <button
-                    data-custom-booking
-                    onClick={() => onBookStyle(currentStyleForRecipe)}
-                    className="w-full bg-gradient-to-r from-primary to-primary-container text-on-primary py-4 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:opacity-95 transition-all shadow-xl flex items-center justify-center gap-2"
-                  >
-                    <Scissors size={15} />
-                    <span>Reservar Cita con este Estilo</span>
-                  </button>
+                    <a
+                      href={buildWhatsappDirectUrl(
+                        brand.shopWhatsapp,
+                        [
+                          `Hola ${brand.shopName || 'SEUBAST'} 💈`,
+                          `Te envío mi Ficha Técnica generada en el Espejo Virtual IA:`,
+                          ``,
+                          `✂️ Estilo: ${activeRecipe.title}`,
+                          `• Máquina / Laterales: ${activeRecipe.clipperGuard}`,
+                          `• Tijera / Superior: ${activeRecipe.scissorWork}`,
+                          `• Contornos: ${activeRecipe.contours}`,
+                          selectedExtraIds.length > 0
+                            ? `• Extras elegidos: ${selectedExtraIds
+                                .map((id) => BARBER_EXTRAS.find((e) => e.id === id)?.name)
+                                .filter(Boolean)
+                                .join(', ')}`
+                            : null,
+                          recommendedProducts[0]
+                            ? `• Producto recomendado: ${recommendedProducts[0].name} (€${recommendedProducts[0].price})`
+                            : null,
+                          customInstructions ? `• Nota cliente: ${customInstructions}` : null,
+                          `• Estimación: ${estimates.duration} min · €${estimates.price}`
+                        ]
+                          .filter(Boolean)
+                          .join('\n')
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="bg-surface hover:bg-primary/15 text-primary border border-primary/40 py-3 px-3 rounded-xl font-label uppercase text-[11px] tracking-wider font-bold transition-all flex items-center justify-center gap-1.5"
+                    >
+                      <MessageCircle size={14} />
+                      <span className="truncate">WhatsApp</span>
+                    </a>
+                  </div>
                 </div>
               </div>
             </motion.div>
@@ -1516,7 +2694,7 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
               <div className="flex items-center justify-between p-5 border-b border-outline-variant/20 bg-surface">
                 <div>
                   <span className="text-[10px] font-label uppercase tracking-[0.25em] text-primary font-bold block">
-                    SEUBAST · FICHA DE SILLÓN PARA EL BARBERO
+                    {(brand.shopName || 'SEUBAST').toUpperCase()} · FICHA DE SILLÓN PARA EL BARBERO
                   </span>
                   <h3 className="serif-display text-2xl text-on-surface font-bold">
                     {activeRecipe.title}
@@ -1589,20 +2767,34 @@ export function AIStylist({ onBookStyle }: { onBookStyle: (id: string) => void }
               </div>
 
               <div className="p-5 border-t border-outline-variant/20 bg-surface flex flex-wrap items-center justify-between gap-3">
-                {image && (
-                  <button
-                    onClick={handleDownloadLook}
-                    className="bg-surface-container-high hover:bg-primary/20 text-on-surface border border-outline-variant/30 px-5 py-3 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all flex items-center gap-2"
+                <div className="flex flex-wrap items-center gap-2">
+                  {image && (
+                    <button
+                      onClick={handleDownloadLook}
+                      className="bg-surface-container-high hover:bg-primary/20 text-on-surface border border-outline-variant/30 px-4 py-3 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all flex items-center gap-2"
+                    >
+                      <Download size={15} />
+                      <span>Guardar Foto</span>
+                    </button>
+                  )}
+                  <a
+                    href={buildWhatsappDirectUrl(
+                      brand.shopWhatsapp,
+                      `Ficha de Sillón ${brand.shopName || 'SEUBAST'}:\nEstilo: ${activeRecipe.title}\nMáquina: ${activeRecipe.clipperGuard}\nTijera: ${activeRecipe.scissorWork}\nContornos: ${activeRecipe.contours}\nEstimación: ${estimates.duration} min · €${estimates.price}`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-primary/15 hover:bg-primary text-primary hover:text-on-primary border border-primary/40 px-4 py-3 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all flex items-center gap-2"
                   >
-                    <Download size={15} />
-                    <span>Guardar Imagen en el Móvil</span>
-                  </button>
-                )}
+                    <MessageCircle size={15} />
+                    <span>WhatsApp Barbería</span>
+                  </a>
+                </div>
                 <button
                   data-custom-booking
                   onClick={() => {
                     setShowBarberCardModal(false);
-                    onBookStyle(currentStyleForRecipe);
+                    onBookStyle(currentStyleForRecipe, selectedExtraIds);
                   }}
                   className="bg-primary text-on-primary px-8 py-3 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-all shadow-lg flex items-center gap-2 ml-auto"
                 >

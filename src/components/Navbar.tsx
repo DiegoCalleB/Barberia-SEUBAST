@@ -1,125 +1,60 @@
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Menu, X, ShoppingBag, User as UserIcon } from 'lucide-react';
-import { auth } from '../lib/firebase';
-import { signInWithPopup, GoogleAuthProvider, signOut } from 'firebase/auth';
-import { useAuth } from '../lib/useAuth';
+import { QrCode, Scissors } from 'lucide-react';
+import { useBrandStore } from '../lib/brandStore';
 import { cn } from '../lib/utils';
+import type { B2BTabId } from './B2BDemoModal';
 
-export function Navbar() {
+export function Navbar({ onOpenB2BDemo }: { onOpenB2BDemo?: (tab?: B2BTabId) => void }) {
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const { user, profile } = useAuth();
+  const { shopName, shopLogoUrl } = useBrandStore();
 
   useEffect(() => {
-    const handleScroll = () => setIsScrolled(window.scrollY > 50);
+    const handleScroll = () => setIsScrolled(window.scrollY > 24);
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  const handleLogin = async () => {
-    const provider = new GoogleAuthProvider();
-    try {
-      await signInWithPopup(auth, provider);
-    } catch (error) {
-      console.error('Login failed', error);
-    }
-  };
-
-  const handleLogout = () => signOut(auth);
-
-  const navLinks = [
-    { name: 'La Esencia', href: '#esencia' },
-    { name: 'Espejo Virtual', href: '#ai-stylist' },
-    { name: 'El Menú', href: '#menu' },
-    { name: 'Maestros', href: '#maestros' },
-    { name: 'La Boutique', href: '#boutique' },
-    { name: 'Galería', href: '#galeria' },
-    { name: 'Suscripciones', href: '#suscripciones' },
-  ];
-
   return (
     <nav
       className={cn(
-        'fixed top-0 w-full z-50 transition-all duration-500 px-4 md:px-12 py-4 md:py-6',
-        isScrolled ? 'bg-background/80 backdrop-blur-xl py-3 md:py-4' : 'bg-transparent'
+        'fixed top-0 w-full z-50 transition-all duration-300 px-4 sm:px-6 md:px-10 py-3.5 border-b',
+        isScrolled
+          ? 'bg-background/90 backdrop-blur-xl border-outline-variant/20'
+          : 'bg-background/70 backdrop-blur-md border-outline-variant/10'
       )}
     >
-      <div className="max-w-[1920px] mx-auto flex justify-between items-center">
-        <div className="flex items-center gap-3">
-          <span className="text-xl md:text-2xl font-headline tracking-[0.2em] text-on-background">SEUBAST</span>
-        </div>
+      <div className="max-w-7xl mx-auto flex justify-between items-center gap-4">
+        <a href="#ai-stylist" className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+          {shopLogoUrl && (
+            <img
+              src={shopLogoUrl}
+              alt={shopName}
+              className="h-7 w-7 object-contain rounded-sm"
+            />
+          )}
+          <span className="text-lg sm:text-xl font-headline tracking-[0.2em] text-on-background uppercase truncate max-w-[170px] sm:max-w-[260px]">
+            {shopName || 'SEUBAST'}
+          </span>
+        </a>
 
-        <div className="hidden lg:flex items-center gap-12 font-headline tracking-widest uppercase text-xs">
-          {navLinks.map((link) => (
-            <a
-              key={link.name}
-              href={link.href}
-              className="text-on-background hover:text-primary transition-colors duration-300"
-            >
-              {link.name}
-            </a>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-3 md:gap-6">
-          <button className="text-on-background hover:text-primary transition-colors">
-            <ShoppingBag size={20} className="w-5 h-5 md:w-6 md:h-6" />
-          </button>
-          
-          {user ? (
-            <div className="flex items-center gap-4">
-              <button onClick={handleLogout} className="hidden md:block text-xs font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">
-                Salir
-              </button>
-              <div className="w-7 h-7 md:w-8 md:h-8 rounded-full overflow-hidden border border-primary/30">
-                <img src={user.photoURL || ''} alt={user.displayName || ''} referrerPolicy="no-referrer" />
-              </div>
-            </div>
-          ) : (
+        <div className="flex items-center gap-2 sm:gap-3">
+          {onOpenB2BDemo && (
             <button
-              onClick={handleLogin}
-              className="hidden md:flex items-center gap-2 text-xs font-label uppercase tracking-widest text-on-background hover:text-primary transition-colors"
+              onClick={() => onOpenB2BDemo('qr')}
+              className="bg-surface-container-high hover:bg-primary/15 text-primary border border-primary/35 px-3 py-1.5 sm:px-4 sm:py-2 rounded-lg font-label uppercase text-[10px] sm:text-xs tracking-wider font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title="Cartel QR, Marca Blanca, ROI y Demo Instantánea"
             >
-              <UserIcon size={16} />
-              Acceder
+              <QrCode size={14} />
+              <span>Mi Barbería · QR</span>
             </button>
           )}
 
-          <button className="bg-gradient-to-r from-primary to-primary-container text-on-primary px-4 py-1.5 md:px-6 md:py-2 rounded-sm font-label uppercase text-[10px] md:text-xs tracking-widest font-semibold hover:opacity-90 transition-all active:scale-95">
-            Reservar
-          </button>
-
-          <button
-            className="lg:hidden text-on-background ml-1"
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          >
-            {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+          <button className="bg-gradient-to-r from-primary to-primary-container text-on-primary px-3.5 py-1.5 sm:px-5 sm:py-2 rounded-lg font-label uppercase text-[10px] sm:text-xs tracking-wider font-bold hover:opacity-90 transition-all active:scale-95 flex items-center gap-1.5 whitespace-nowrap shrink-0">
+            <Scissors size={13} />
+            <span>Reservar</span>
           </button>
         </div>
       </div>
-
-      <AnimatePresence>
-        {isMobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="absolute top-full left-0 w-full bg-surface-container-high border-t border-outline-variant/10 p-6 flex flex-col gap-6 lg:hidden"
-          >
-            {navLinks.map((link) => (
-              <a
-                key={link.name}
-                href={link.href}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="text-lg font-headline tracking-widest uppercase text-on-background hover:text-primary transition-colors"
-              >
-                {link.name}
-              </a>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
     </nav>
   );
 }
