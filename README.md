@@ -24,6 +24,23 @@ Requisitos: Node.js 22+
 
 Variables de entorno: ver `.env.example` (`GEMINI_API_KEY` es la única imprescindible; `FRESHA_BOOKING_URL` activa el enlace real de reserva de Fresha).
 
+### Despliegue en Vercel (producción actual)
+
+En Vercel **no se ejecuta `server.ts`**: Vercel sirve la SPA estática y las rutas `/api/*` viven en **funciones serverless** (carpeta `api/`): `api/health.ts`, `api/stylist/analyze.ts`, `api/stylist/analyze-reference.ts`, `api/stylist/try-on.ts` y `api/fresha/booking-intent.ts`. La lógica es la misma que usa Express: vive una sola vez en `api/_lib/handlers.ts` (con las protecciones en `api/_lib/guard.ts` y el puente req/res en `api/_lib/adapter.ts`) y `server.ts` delega en ella, así que local y producción no pueden divergir.
+
+Requisito en el proyecto de Vercel: la variable **`GEMINI_API_KEY`** (Settings → Environment Variables, entornos Production y Preview). Sin ella las funciones responden 500 con un mensaje genérico. Opcionales, con la misma semántica que en Express: `ALLOWED_ORIGINS`, `AI_RATE_LIMIT_MAX`, `GEMINI_TIMEOUT_MS`, `FRESHA_BOOKING_URL`.
+
+Notas del entorno serverless:
+
+- **Payload:** Vercel rechaza cuerpos de ~4,5 MB antes de ejecutar la función. El cliente ya comprime muy por debajo: el retrato se normaliza a 960×1280 en JPEG (≈0,2–0,6 MB en base64) y la foto de referencia se recomprime a 2,4 MB de data URL como máximo (en la práctica ~0,3 MB). Los handlers además cortan cualquier foto de más de 4,5 M de caracteres con un 413 en español.
+- **Rate limit:** en funciones es en memoria **por instancia** (best effort: Vercel puede levantar varias instancias y reciclarlas, así que no es una cuota global). En Express, con proceso único, sí es un límite firme por servidor.
+- **Duración:** las funciones del estilista piden `maxDuration: 60` y cada llamada a Gemini lleva timeout de 60 s (`GEMINI_TIMEOUT_MS`); el límite efectivo depende del plan de Vercel.
+- **Errores:** la API responde siempre en JSON y con mensajes en español pensados para el usuario; el detalle técnico solo queda en los logs del servidor.
+
+Verificación sin desplegar: `npx tsx scripts/verify-api.ts` ejecuta las funciones con peticiones simuladas (health 200, validaciones 400, foto gigante 413, fallo de Gemini → 500 genérico, rate limit a la 21ª petición, booking-intent 200).
+
+El Express de `server.ts` sigue siendo el servidor para local y para un despliegue con proceso persistente (Railway): mismo arranque de siempre (`npm run dev` / `npm start`).
+
 ## Enlaces de marca blanca
 
 Cada barbería tiene un enlace propio que abre la app ya vestida con su marca, sin depender del navegador de quien lo abre:

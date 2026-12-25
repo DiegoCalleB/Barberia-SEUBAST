@@ -281,7 +281,13 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
         })
       });
 
-      const data = await response.json();
+      // Parseo seguro: si la API no responde con JSON válido (p. ej. un
+      // 404 de la plataforma), se va al catch y se usa el resumen local
+      // de respaldo, en vez de enseñar un error técnico al usuario.
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) {
+        throw new Error('booking-intent no disponible');
+      }
       const summaryText =
         data.bookingSummary ||
         `Estilo: ${selectedStyle?.name || selectedItem?.name}${selectedExtrasNames.length ? ` | Extras: ${selectedExtrasNames.join(', ')}` : ''} | Barbero: ${selectedBarber?.name} | ${styleRecipe}`;

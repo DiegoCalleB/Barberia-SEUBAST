@@ -512,7 +512,15 @@ export function AIStylist({
     if (!file) return;
     const reader = new FileReader();
     reader.onloadend = async () => {
-      const refDataUrl = reader.result as string;
+      const rawRefDataUrl = reader.result as string;
+      // La foto de referencia se recomprime antes de guardarla y enviarla:
+      // el fichero original de un móvil puede pesar 3-8 MB (5-10 MB en
+      // base64) y las funciones de Vercel rechazan cuerpos de ~4,5 MB.
+      // El helper baja resolución/calidad por pasos hasta dejar el data
+      // URL en 2,4 MB como máximo (en la práctica ~0,3 MB: 720px a 0,80).
+      // Esta misma copia comprimida es la que luego viaja como
+      // referenceImageBase64 en el try-on.
+      const refDataUrl = await compressDataUrlForFirestore(rawRefDataUrl, 2_400_000);
       setReferenceImage(refDataUrl);
       setIsAnalyzingReference(true);
       setGenerationError(null);
