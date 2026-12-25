@@ -100,5 +100,18 @@ check(
   }
 );
 
+// --- Catálogo por barbería (campo preparado para la Fase 8) ---
+// Los presets no definen `catalog`: significa «catálogo por defecto
+// completo» (HAIRCUT_STYLES, BEARD_STYLES y COMBINED_STYLES de constants).
+check('preset sin catalog = catálogo por defecto', findBrandPresetBySlug('salamanca')?.config.catalog, undefined);
+check(
+  'un preset con catalog propio seguiría resolviendo su slug',
+  buildBrandUrl(
+    { ...salamanca, catalog: { haircutIds: ['taper-fade'], beardIds: ['beard-short'] } },
+    'https://demo.example'
+  ),
+  'https://demo.example/b/salamanca#ai-stylist'
+);
+
 console.log(failures === 0 ? '\nTODO CORRECTO' : `\n${failures} FALLOS`);
 process.exit(failures === 0 ? 0 : 1);

@@ -5,6 +5,22 @@
 // (ver scripts/verify-fase5.ts). `brandStore.ts` lo consume y re-exporta
 // los tipos y presets para no romper los imports existentes.
 
+// Catálogo de estilos propio de cada barbería (preparado para la Fase 8).
+// Los ids referencian las constantes globales de src/constants.ts:
+// haircutIds → HAIRCUT_STYLES, beardIds → BEARD_STYLES,
+// combinedIds → COMBINED_STYLES (p. ej. 'taper-fade', 'beard-short',
+// 'look-urban-taper').
+// Semántica: si `catalog` falta, o falta un grupo dentro de él, ese grupo
+// usa el catálogo por defecto completo (todas las constantes actuales).
+// En esta fase ningún componente lo consume todavía: AIStylist y
+// BookingModal siguen usando las constantes globales tal cual. El campo
+// solo se define aquí, en el registro, y NO se acepta por URL.
+export interface BrandCatalog {
+  haircutIds?: string[];
+  beardIds?: string[];
+  combinedIds?: string[];
+}
+
 export interface BrandConfig {
   shopName: string;
   shopSubtitle: string;
@@ -12,6 +28,7 @@ export interface BrandConfig {
   shopAddress: string;
   shopWhatsapp: string;
   shopLogoUrl: string | null;
+  catalog?: BrandCatalog;
 }
 
 export const DEFAULT_BRAND: BrandConfig = {
