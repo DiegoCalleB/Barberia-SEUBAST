@@ -1,6 +1,9 @@
 node_modules/
 build/
 dist/
+# Generados en cada build por scripts/generate-sitemap.ts (prebuild)
+public/sitemap.xml
+public/robots.txt
 coverage/
 .DS_Store
 *.log
