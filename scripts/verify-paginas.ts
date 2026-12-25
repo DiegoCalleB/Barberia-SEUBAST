@@ -11,8 +11,8 @@
 // 3. Un estilo que una marca NO ofrece no aparece en sus URLs del
 //    sitemap (ni como ficha suya ni en su índice implícito).
 // 4. El recuento total del sitemap cuadra con la fórmula: globales
-//    (1 home + 1 índice + N fichas) + por marca (home + índice +
-//    fichas de su catálogo).
+//    (1 home + 1 índice + N fichas) + 1 landing comercial + por marca
+//    (home + índice + fichas de su catálogo).
 // 5. Deep link ?estilo=: pelo → pelo, barba → barba, combinado → su
 //    pelo+barba, estilo ajeno al catálogo → null, id desconocido →
 //    null.
@@ -24,6 +24,7 @@
 
 import { BRAND_PRESETS, findBrandPresetBySlug } from '../src/lib/brands';
 import { resolveBrandCatalog } from '../src/lib/catalog';
+import { FOR_BARBERSHOPS_PATH } from '../src/lib/forBarbershops';
 import {
   allGlobalStyles,
   brandStylePath,
@@ -72,7 +73,12 @@ const groups = collectSitemapUrls();
 const urlSet = new Set(allSitemapUrls());
 check('sin URLs duplicadas en el sitemap', urlSet.size === allSitemapUrls().length);
 
-let expectedTotal = 1 + 1 + globalEntries.length;
+// La landing comercial cuenta como UNA URL suelta más en la fórmula.
+let expectedTotal = 1 + 1 + globalEntries.length + 1;
+check(
+  'la landing comercial /para-barberias está en el sitemap',
+  urlSet.has(`${SITE_ORIGIN}${FOR_BARBERSHOPS_PATH}`)
+);
 for (const preset of BRAND_PRESETS) {
   const entries = catalogEntries(resolveBrandCatalog(preset.config));
   expectedTotal += 2 + entries.length;

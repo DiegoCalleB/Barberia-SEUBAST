@@ -31,6 +31,11 @@ import { fileURLToPath } from 'node:url';
 import { BRAND_PRESETS, findBrandPresetBySlug } from '../src/lib/brands';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import {
+  FOR_BARBERSHOPS_COMPAT_HEADING,
+  FOR_BARBERSHOPS_HEADLINE,
+  FOR_BARBERSHOPS_PATH,
+} from '../src/lib/forBarbershops';
+import {
   allGlobalStyles,
   brandStylePath,
   catalogEntries,
@@ -121,6 +126,7 @@ function buildExpectedContent(): Map<string, string[]> {
       expected.set(brandStylePath(preset.slug, entry.id), [esc(entry.name), esc(brand.shopName)]);
     }
   }
+  expected.set(FOR_BARBERSHOPS_PATH, [esc(FOR_BARBERSHOPS_HEADLINE), esc(FOR_BARBERSHOPS_COMPAT_HEADING)]);
   return expected;
 }
 
@@ -261,6 +267,7 @@ async function main(): Promise<void> {
       '/estilos/:styleId',
       '/b/:slug/estilos',
       '/b/:slug/estilos/:styleId',
+      '/para-barberias',
     ];
     for (const route of SPA_ROUTES) {
       if (!rewriteSources.has(route)) {

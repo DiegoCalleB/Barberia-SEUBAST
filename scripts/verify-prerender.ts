@@ -24,6 +24,14 @@ import { fileURLToPath } from 'node:url';
 import { findBrandPresetBySlug } from '../src/lib/brands';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import {
+  FOR_BARBERSHOPS_COMPAT_HEADING,
+  FOR_BARBERSHOPS_CTA_SECONDARY,
+  FOR_BARBERSHOPS_DEMO_HREF,
+  FOR_BARBERSHOPS_HEADLINE,
+  FOR_BARBERSHOPS_PATH,
+  FOR_BARBERSHOPS_TITLE,
+} from '../src/lib/forBarbershops';
+import {
   allGlobalStyles,
   brandStylePath,
   brandStylesIndexPath,
@@ -80,6 +88,7 @@ const targetPaths = [
   ...groups.brandHomes,
   ...groups.brandStylesIndex,
   ...groups.brandStyleDetails,
+  ...groups.landing,
 ].map((url) => url.replace(SITE_ORIGIN, ''));
 
 console.log('== Existencia y recuento ==');
@@ -196,6 +205,26 @@ for (const homeUrl of groups.brandHomes) {
   }
 }
 check(`${groups.brandHomes.length} homes de marca con nombre, tagline, dirección y servicios con precio`, brandHomeContentOk);
+
+console.log('== Landing comercial: contenido en el HTML, sin JS ==');
+const landingHtml = readDistPage(FOR_BARBERSHOPS_PATH);
+check(
+  'la landing trae su title, su titular y el bloque de compatibilidad',
+  !!landingHtml &&
+    landingHtml.includes(`<title>${esc(FOR_BARBERSHOPS_TITLE)}</title>`) &&
+    landingHtml.includes(esc(FOR_BARBERSHOPS_HEADLINE)) &&
+    landingHtml.includes(esc(FOR_BARBERSHOPS_COMPAT_HEADING))
+);
+check(
+  'la landing enlaza a la demo real de una barbería',
+  !!landingHtml &&
+    landingHtml.includes(`href="${FOR_BARBERSHOPS_DEMO_HREF}"`) &&
+    landingHtml.includes(esc(FOR_BARBERSHOPS_CTA_SECONDARY))
+);
+check(
+  'la landing no promete precio ni usa el nombre descartado',
+  !!landingHtml && !landingHtml.includes('€') && !/navaja/i.test(landingHtml)
+);
 
 console.log('== Lo que NO se prerenderiza ==');
 const homeHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
