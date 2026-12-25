@@ -22,6 +22,12 @@
 //   precio, duración y enlace absoluto a la ficha del estilo.
 // - El recordatorio (src/lib/maintenance.ts): la cadencia sale del
 //   `maintenanceDays` real de las recetas; sin dato, no hay línea.
+// - El enlace de reservas propio (src/lib/brandOverrides.ts): sin
+//   enlace no hay botón; el override del panel gana a la
+//   configuración de la marca; la etiqueta del botón sale del
+//   dominio (fresha.com → «Reservar en Fresha», booksy → «Reservar
+//   en Booksy», otro → «Reservar tu cita»); restablecer borra la
+//   clave; y ninguna marca demo trae el enlace relleno.
 // - El cableado, por lectura de fuentes: ruta perezosa del panel en
 //   App (y el panel FUERA del sitemap), consumo de overrides en
 //   espejo/reserva/banda, incremento del contador en AIStylist y uso
@@ -31,7 +37,15 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { findBrandPresetBySlug } from '../src/lib/brands';
+import { BRAND_PRESETS, findBrandPresetBySlug } from '../src/lib/brands';
+import {
+  bookingButtonLabel,
+  brandOverridesKey,
+  hasBrandOverrides,
+  readBrandOverrides,
+  resolveBookingUrl,
+  writeBrandOverrides,
+} from '../src/lib/brandOverrides';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import { catalogEntries } from '../src/lib/stylePages';
 import {
@@ -343,6 +357,90 @@ check('sin receta no hay recordatorio', buildMaintenanceReminder(combinedStyle a
 check('sin fecha de cita no hay recordatorio', buildMaintenanceReminder(styleWithRecipe, null), null);
 
 // ===========================================================================
+// Enlace de reservas propio (Fresha, Booksy…): la reserva aterriza en
+// la agenda de la barbería, no en un sistema nuestro
+// ===========================================================================
+
+// Ninguna marca demo trae el enlace relleno: nada de agendas reales
+// de nadie (la Fase 3 sigue congelada).
+checkTrue(
+  'ninguna marca demo trae bookingUrl relleno',
+  BRAND_PRESETS.every((preset) => preset.config.bookingUrl === undefined)
+);
+
+// Sin enlace en la configuración ni en el panel → null → el paso
+// final no enseña el botón nuevo y el flujo queda como siempre.
+check('sin enlace no hay URL de reserva', resolveBookingUrl(salamanca.config, {}), null);
+check(
+  'un enlace no http(s) en la configuración se descarta entero',
+  resolveBookingUrl({ bookingUrl: 'javascript:alert(1)' }, {}),
+  null
+);
+
+// El enlace de la configuración se usa cuando el panel no dice nada.
+check(
+  'la configuración manda si no hay override',
+  resolveBookingUrl({ bookingUrl: 'https://www.fresha.com/es/a/ejemplo' }, {}),
+  'https://www.fresha.com/es/a/ejemplo'
+);
+
+// La etiqueta del botón sale del dominio: Fresha dice Fresha, Booksy
+// dice Booksy y cualquier otro sistema, una etiqueta neutra.
+check(
+  'dominio fresha.com → «Reservar en Fresha»',
+  bookingButtonLabel('https://www.fresha.com/es/a/ejemplo'),
+  'Reservar en Fresha'
+);
+check(
+  'dominio booksy → «Reservar en Booksy»',
+  bookingButtonLabel('https://booksy.com/es-es/ejemplo'),
+  'Reservar en Booksy'
+);
+check(
+  'otro dominio → «Reservar tu cita»',
+  bookingButtonLabel('https://agenda.ejemplo.com/reservas'),
+  'Reservar tu cita'
+);
+check('una URL imposible → etiqueta neutra', bookingButtonLabel('no-es-una-url'), 'Reservar tu cita');
+
+// Almacenamiento del panel: clave por marca, saneado al guardar, el
+// override gana a la configuración y restablecer borra la clave.
+const linkStorage = memoryStorage();
+check('la clave del enlace es por marca', brandOverridesKey('salamanca'), 'barberia:salamanca:brand-overrides');
+writeBrandOverrides(linkStorage, 'salamanca', { bookingUrl: 'https://booksy.com/es-es/ejemplo' });
+const savedLink = readBrandOverrides(linkStorage, 'salamanca');
+check('el override se guarda y se relee', savedLink.bookingUrl, 'https://booksy.com/es-es/ejemplo');
+checkTrue('hay override tras guardar', hasBrandOverrides(savedLink));
+check(
+  'el override del panel gana a la configuración',
+  resolveBookingUrl({ bookingUrl: 'https://www.fresha.com/es' }, savedLink),
+  'https://booksy.com/es-es/ejemplo'
+);
+check(
+  'con override de booksy el botón dice «Reservar en Booksy»',
+  bookingButtonLabel(resolveBookingUrl({ bookingUrl: 'https://www.fresha.com/es' }, savedLink)!),
+  'Reservar en Booksy'
+);
+const freshaStorage = memoryStorage();
+writeBrandOverrides(freshaStorage, 'salamanca', { bookingUrl: 'https://www.fresha.com/es/a/ejemplo' });
+check(
+  'con override de fresha.com el botón dice «Reservar en Fresha»',
+  bookingButtonLabel(resolveBookingUrl({}, readBrandOverrides(freshaStorage, 'salamanca'))!),
+  'Reservar en Fresha'
+);
+check('el enlace de una marca no se filtra a otra', readBrandOverrides(linkStorage, 'bilbao').bookingUrl, undefined);
+writeBrandOverrides(linkStorage, 'salamanca', { bookingUrl: 'ftp://ejemplo.com/agenda' });
+check('un enlace no http(s) no se guarda', readBrandOverrides(linkStorage, 'salamanca').bookingUrl, undefined);
+writeBrandOverrides(linkStorage, 'salamanca', { bookingUrl: 'https://www.fresha.com/es/a/ejemplo' });
+writeBrandOverrides(linkStorage, 'salamanca', {});
+checkTrue('restablecer borra la clave entera', !linkStorage.has(brandOverridesKey('salamanca')));
+check(
+  'tras restablecer, Salamanca vuelve a no tener enlace (como la demo)',
+  resolveBookingUrl(salamanca.config, readBrandOverrides(linkStorage, 'salamanca')),
+  null
+);
+
+// ===========================================================================
 // Cableado (lectura de fuentes)
 // ===========================================================================
 
@@ -386,6 +484,22 @@ checkTrue(
   readySource.includes('buildWhatsappDirectUrl(shopWhatsapp, whatsappMessage)')
 );
 checkTrue('el paso final enseña el recordatorio', readySource.includes('maintenanceReminder'));
+checkTrue(
+  'el panel deja poner el enlace de reservas de la barbería',
+  panelSource.includes('Tu enlace de reservas') && panelSource.includes('writeBrandOverrides')
+);
+checkTrue(
+  'la reserva resuelve el enlace de la marca efectiva',
+  modalSource.includes('resolveBookingUrl') && modalSource.includes('bookingLink')
+);
+checkTrue(
+  'el paso final enseña el botón con la etiqueta del sistema de la barbería',
+  readySource.includes('bookingLink') && readySource.includes('bookingLink.label')
+);
+checkTrue(
+  'el modal comercial cuenta la compatibilidad con su sistema de reservas',
+  source('src/components/B2BDemoModal.tsx').includes('¿Ya reservas con Fresha, Booksy u otro sistema?')
+);
 
 checkTrue(
   'la banda de espera aplica los overrides del barbero',

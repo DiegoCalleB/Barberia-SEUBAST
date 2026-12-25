@@ -89,6 +89,14 @@ export interface BrandConfig {
   shopWhatsapp: string;
   shopLogoUrl: string | null;
   catalog?: BrandCatalog;
+  // Enlace de reservas PROPIO de la barbería (su agenda en Fresha,
+  // Booksy o el sistema que ya use). El producto no compite con su
+  // sistema de reservas: la reserva ATERRIZA en él. Sin rellenar en
+  // ninguna marca demo (nada de enlaces reales de nadie); el barbero
+  // lo pone desde su panel como override (lib/brandOverrides.ts) y,
+  // cuando existe, el paso final de la reserva ofrece como acción
+  // principal el botón que abre ese enlace.
+  bookingUrl?: string;
 }
 
 // La marca por defecto (SEUBAST) no define `catalog` a propósito: es la
@@ -322,6 +330,7 @@ export const BRAND_FIELD_LIMITS = {
   shopDistrict: 80,
   shopAddress: 120,
   shopLogoUrl: 2048,
+  bookingUrl: 2048,
   slug: 40,
   origen: 24,
 } as const;
@@ -365,6 +374,22 @@ export function sanitizeLogoUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const raw = value.trim();
   if (!raw || raw.length > BRAND_FIELD_LIMITS.shopLogoUrl) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+// El enlace de reservas de la barbería obedece al mismo criterio que
+// los logos: solo http/https y con límite de longitud. Lo que no pase
+// se descarta entero (null) y la reserva sigue su flujo de siempre.
+export function sanitizeBookingUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!raw || raw.length > BRAND_FIELD_LIMITS.bookingUrl) return null;
   try {
     const url = new URL(raw);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;

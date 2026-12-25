@@ -14,7 +14,8 @@ import {
   QrCode,
   Code2,
   Copy,
-  Globe
+  Globe,
+  CalendarCheck
 } from 'lucide-react';
 import { useBrandStore, MADRID_BRAND_PRESETS, BrandConfig, buildBrandedAppUrl } from '../lib/brandStore';
 import { findBrandSlugForConfig } from '../lib/brands';
@@ -259,6 +260,20 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
                   <p className="text-xs font-mono text-primary break-all">{miniWebUrl}</p>
                   <p className="text-[11px] text-on-surface-variant leading-relaxed">
                     Vale para su ficha de Google, su Instagram y el QR del escaparate.
+                  </p>
+                </div>
+
+                <div className="bg-surface p-4 rounded-xl border border-outline-variant/20 space-y-1.5">
+                  <h4 className="text-sm font-bold text-on-surface flex items-center gap-2">
+                    <CalendarCheck size={15} className="text-primary" />
+                    <span>¿Ya reservas con Fresha, Booksy u otro sistema?</span>
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    No hay que cambiarlo: funciona con el sistema de reservas que la barbería ya
+                    tenga. El barbero pega su enlace de reservas en su panel y el botón final de
+                    cada reserva lleva al cliente a SU agenda, con la nota técnica del look lista
+                    para pegar en la cita. Es un enlace a su agenda — sin instalaciones, sin
+                    migraciones y sin tocar su forma de trabajar.
                   </p>
                 </div>
               </div>

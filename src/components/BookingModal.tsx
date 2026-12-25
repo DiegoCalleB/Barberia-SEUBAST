@@ -7,6 +7,8 @@ import { findBrandSlugForConfig } from '../lib/brands';
 import { resolveBrandCatalog } from '../lib/catalog';
 import { applyCatalogOverrides } from '../lib/catalogOverrides';
 import { useCatalogOverrides } from '../lib/useCatalogOverrides';
+import { bookingButtonLabel, resolveBookingUrl } from '../lib/brandOverrides';
+import { useBrandOverrides } from '../lib/useBrandOverrides';
 import { resolveInitialBookingStyle } from '../lib/bookingStyle';
 import { buildBookingWhatsappMessage } from '../lib/bookingMessage';
 import { buildMaintenanceReminder } from '../lib/maintenance';
@@ -44,6 +46,19 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
   // memoiza sobre ellos — un estilo apagado no se puede reservar y el
   // precio/duración que se reserva es el corregido por la barbería.
   const catalogOverrides = useCatalogOverrides(brandSlug);
+  // Enlace de reservas PROPIO de la barbería (Fresha, Booksy…): la
+  // configuración de la marca más el override que el barbero puso en
+  // su panel. Si existe, el paso final lo ofrece como acción
+  // principal — la reserva aterriza en SU agenda, no en un sistema
+  // nuestro —; si no existe, el flujo queda exactamente como siempre.
+  const brandOverrides = useBrandOverrides(brandSlug);
+  const brandBookingUrl = useMemo(
+    () => resolveBookingUrl(brand, brandOverrides),
+    [brand, brandOverrides]
+  );
+  const bookingLink = brandBookingUrl
+    ? { url: brandBookingUrl, label: bookingButtonLabel(brandBookingUrl) }
+    : null;
   // Catálogo de la marca activa (Fase 8): en este componente, HAIRCUT_STYLES,
   // BEARD_STYLES y COMBINED_STYLES son las listas ya filtradas por el
   // catálogo de la barbería (con sus estilos propios). Sin catálogo en la
@@ -411,7 +426,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
                   {step === 'select-barber' && 'Elige a tu Barbero'}
                   {step === 'date-time' && 'Fecha y Hora Preferida'}
                   {step === 'details' && 'Tus Datos para la Reserva'}
-                  {step === 'fresha-ready' && 'Pase de Reserva para Fresha'}
+                  {step === 'fresha-ready' && (bookingLink ? 'Pase de Reserva' : 'Pase de Reserva para Fresha')}
                 </h2>
                 {step !== 'fresha-ready' && getProgressDots()}
               </div>
@@ -534,6 +549,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
                   shopWhatsapp={shopWhatsapp}
                   whatsappMessage={whatsappMessage}
                   maintenanceReminder={maintenanceReminder}
+                  bookingLink={bookingLink}
                 />
               )}
             </AnimatePresence>
@@ -559,7 +575,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
                 disabled={!canProceed()}
                 className="bg-primary text-on-primary px-8 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold disabled:opacity-30 disabled:cursor-not-allowed hover:bg-primary/90 transition-all shadow-lg flex items-center gap-2"
               >
-                <span>{step === 'details' ? 'Conectar con Fresha' : 'Continuar'}</span>
+                <span>{step === 'details' ? (bookingLink ? 'Preparar mi reserva' : 'Conectar con Fresha') : 'Continuar'}</span>
                 {step === 'details' && <ExternalLink size={14} />}
               </button>
             </div>
