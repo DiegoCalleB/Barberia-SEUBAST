@@ -2,12 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CalendarDays,
+  Link2,
   RotateCcw,
   Scissors,
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { findBrandPresetBySlug } from '../lib/brands';
+import { findBrandPresetBySlug, sanitizeBookingUrl } from '../lib/brands';
+import {
+  bookingButtonLabel,
+  hasBrandOverrides,
+  readBrandOverrides,
+  resolveBookingUrl,
+  writeBrandOverrides,
+  type BrandOverrides,
+} from '../lib/brandOverrides';
 import { resolveBrandCatalog } from '../lib/catalog';
 import {
   applyCatalogOverrides,
@@ -28,14 +37,19 @@ import { usePageMeta } from '../lib/usePageMeta';
 // para alguien sin perfil técnico — interruptores grandes, palabras
 // llanas y cada sección explicada en una línea.
 //
-// Tres cosas, en este orden:
+// Cuatro cosas, en este orden:
 // 1. «Reservas y cola de hoy»: la agenda del día (reservas demo
 //    deterministas + la cola en vivo de este navegador).
 // 2. «Tus estilos»: validar el catálogo generado — apagar lo que no
 //    se hace y corregir precio y duración. Se guarda en este
 //    dispositivo (demo sin backend) y las vistas del cliente de este
 //    mismo navegador lo consumen al momento.
-// 3. «Lo más probado»: el ranking de try-ons del espejo en este
+// 3. «Tu enlace de reservas»: la agenda que la barbería YA usa
+//    (Fresha, Booksy…) — el producto no compite con ella, la reserva
+//    aterriza en ella. Se guarda como override de marca en este
+//    dispositivo (lib/brandOverrides.ts) y el paso final de la
+//    reserva de este mismo navegador lo ofrece como botón principal.
+// 4. «Lo más probado»: el ranking de try-ons del espejo en este
 //    dispositivo; sin pruebas, se dice tal cual.
 //
 // Ruta /b/<slug>/panel: SPA, sin prerender y fuera del sitemap (es una
@@ -85,17 +99,26 @@ export function BarberPanel({ slug }: { slug: string }) {
     );
   }
 
-  return <BarberPanelForBrand slug={preset.slug} shopName={preset.config.shopName} brand={preset.config} />;
+  return (
+    <BarberPanelForBrand
+      slug={preset.slug}
+      shopName={preset.config.shopName}
+      brand={preset.config}
+      bookingUrl={preset.config.bookingUrl}
+    />
+  );
 }
 
 function BarberPanelForBrand({
   slug,
   shopName,
   brand,
+  bookingUrl,
 }: {
   slug: string;
   shopName: string;
   brand: Parameters<typeof resolveBrandCatalog>[0];
+  bookingUrl?: string;
 }) {
   const storage = useLocalStorage();
 
@@ -108,6 +131,14 @@ function BarberPanelForBrand({
   const [overrides, setOverrides] = useState<CatalogOverrides>(() =>
     storage ? readCatalogOverrides(storage, slug) : {}
   );
+  // Enlace de reservas propio (Fresha, Booksy…): el override del
+  // panel gana a la configuración de la marca, como en el catálogo.
+  const [brandOverrides, setBrandOverrides] = useState<BrandOverrides>(() =>
+    storage ? readBrandOverrides(storage, slug) : {}
+  );
+  const effectiveBookingUrl = resolveBookingUrl({ bookingUrl }, brandOverrides);
+  const [bookingUrlInput, setBookingUrlInput] = useState<string>(() => effectiveBookingUrl ?? '');
+  const [bookingSaved, setBookingSaved] = useState(false);
   const [queue, setQueue] = useState<WaitQueueEntry[]>([]);
   const [tryOnCounts, setTryOnCounts] = useState<TryOnCounts>({});
   const [now, setNow] = useState(() => new Date());
@@ -174,6 +205,32 @@ function BarberPanelForBrand({
     if (!storage) return;
     writeCatalogOverrides(storage, slug, {});
     setOverrides({});
+  };
+
+  const handleSaveBookingUrl = () => {
+    if (!storage) return;
+    // Perdón de formato en la propia pantalla: si pega el enlace sin
+    // el «https://» delante, se lo ponemos nosotros; el saneado serio
+    // (solo http/https, longitud) lo hace sanitizeBookingUrl.
+    const trimmed = bookingUrlInput.trim();
+    const candidate =
+      trimmed && !/^https?:\/\//i.test(trimmed) ? `https://${trimmed}` : trimmed;
+    const clean = sanitizeBookingUrl(candidate);
+    writeBrandOverrides(storage, slug, clean ? { bookingUrl: clean } : {});
+    // Se re-lee lo guardado, como en el catálogo: el estado del panel
+    // es exactamente lo que hay en el dispositivo.
+    const saved = readBrandOverrides(storage, slug);
+    setBrandOverrides(saved);
+    setBookingUrlInput(saved.bookingUrl ?? bookingUrl ?? '');
+    setBookingSaved(true);
+    window.setTimeout(() => setBookingSaved(false), 1800);
+  };
+
+  const handleResetBookingUrl = () => {
+    if (!storage) return;
+    writeBrandOverrides(storage, slug, {});
+    setBrandOverrides({});
+    setBookingUrlInput(bookingUrl ?? '');
   };
 
   const rankingName = (styleId: string): string => {
@@ -290,7 +347,67 @@ function BarberPanelForBrand({
           })}
         </section>
 
-        {/* 3 · Lo más probado */}
+        {/* 3 · Tu enlace de reservas */}
+        <section aria-label="Tu enlace de reservas" className="space-y-4">
+          <div>
+            <h2 className="font-headline text-xl text-on-surface flex items-center gap-2">
+              <Link2 size={20} className="text-primary" />
+              Tu enlace de reservas
+            </h2>
+            <p className="text-sm text-on-surface-variant mt-1 max-w-2xl">
+              Si ya reservas con Fresha, Booksy o cualquier otro sistema, no cambias nada: pega
+              aquí tu enlace y, cuando un cliente termine de probarse un look, el botón principal
+              de su reserva le llevará a TU agenda, con la nota técnica del look lista para pegar
+              en la cita. Sin enlace, tus clientes reservan por WhatsApp, como siempre.
+            </p>
+          </div>
+          <div className="bg-surface border border-outline-variant/15 rounded-2xl p-5 space-y-3">
+            <label
+              htmlFor="booking-url"
+              className="block text-[11px] font-label uppercase tracking-wider text-primary font-bold"
+            >
+              Tu enlace de reservas (Fresha, Booksy o el que uses)
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                id="booking-url"
+                type="url"
+                value={bookingUrlInput}
+                onChange={(event) => setBookingUrlInput(event.target.value)}
+                placeholder="https://www.fresha.com/… o https://booksy.com/…"
+                className="flex-1 bg-surface-container border border-outline-variant/30 rounded-xl px-3.5 py-3 text-sm text-on-surface focus:border-primary outline-none"
+              />
+              <button
+                onClick={handleSaveBookingUrl}
+                className="shrink-0 bg-primary text-on-primary px-5 py-3 rounded-xl font-label uppercase text-[11px] tracking-widest font-bold hover:bg-primary/90 transition-all"
+              >
+                {bookingSaved ? '¡Guardado!' : 'Guardar enlace'}
+              </button>
+            </div>
+            {effectiveBookingUrl ? (
+              <p className="text-sm text-on-surface-variant">
+                Ahora mismo, el botón de reserva de tus clientes dice{' '}
+                <strong className="text-on-surface">«{bookingButtonLabel(effectiveBookingUrl)}»</strong>{' '}
+                y abre tu agenda.
+              </p>
+            ) : (
+              <p className="text-sm text-on-surface-variant">
+                Todavía no hay enlace guardado en este aparato: la reserva termina en WhatsApp.
+              </p>
+            )}
+            {hasBrandOverrides(brandOverrides) && (
+              <button
+                onClick={handleResetBookingUrl}
+                className="border border-outline-variant/30 text-on-surface px-5 py-3 rounded-xl font-label uppercase text-[11px] tracking-widest font-bold hover:border-primary hover:text-primary transition-all flex items-center gap-2"
+              >
+                <RotateCcw size={14} />
+                Restablecer enlace
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* 4 · Lo más probado */}
         <section aria-label="Lo que más se prueba la gente" className="space-y-4">
           <div>
             <h2 className="font-headline text-xl text-on-surface flex items-center gap-2">
