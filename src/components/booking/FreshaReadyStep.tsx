@@ -1,0 +1,114 @@
+import { motion } from 'motion/react';
+import { Check, Copy, ExternalLink, Loader2, MessageCircle } from 'lucide-react';
+import { buildWhatsappDirectUrl } from '../../lib/brandStore';
+
+// Paso final de la reserva: pase para Fresha con el resumen y el
+// código de referencia, listo para copiar o enviar por WhatsApp.
+// Presentación pura; el estado vive en BookingModal.
+export interface FreshaReadyStepProps {
+  isPreparingFresha: boolean;
+  freshaPayload: {
+    freshaUrl: string;
+    bookingSummary: string;
+    referenceCode: string;
+  } | null;
+  freshaUrl: string;
+  copiedNote: boolean;
+  handleCopySummary: () => Promise<void>;
+  shopName: string;
+  shopWhatsapp: string;
+}
+
+export function FreshaReadyStep(props: FreshaReadyStepProps) {
+  const {
+    isPreparingFresha,
+    freshaPayload,
+    freshaUrl,
+    copiedNote,
+    handleCopySummary,
+    shopName,
+    shopWhatsapp
+  } = props;
+
+  return (
+    <motion.div
+      key="step-fresha-ready"
+      initial={{ opacity: 0, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      className="py-6 space-y-6"
+    >
+      {isPreparingFresha ? (
+        <div className="flex flex-col items-center justify-center py-12 text-center">
+          <Loader2 size={44} className="text-primary animate-spin mb-4" />
+          <h3 className="serif-display text-2xl text-on-surface mb-2">
+            Preparando tu Ficha para Fresha...
+          </h3>
+          <p className="font-body text-sm text-on-surface-variant max-w-sm">
+            Generando el resumen técnico de tu estilo para que puedas adjuntarlo en tu cita oficial.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="text-center space-y-2">
+            <div className="w-14 h-14 rounded-full bg-primary/15 text-primary flex items-center justify-center mx-auto mb-3">
+              <Check size={28} />
+            </div>
+            <span className="text-[11px] font-mono uppercase tracking-widest text-primary font-bold">
+              Referencia {freshaPayload?.referenceCode}
+            </span>
+            <h3 className="serif-display text-3xl text-on-surface">
+              Todo listo para confirmar en Fresha
+            </h3>
+            <p className="font-body text-sm text-on-surface-variant max-w-md mx-auto">
+              Hemos preparado la nota con tu estilo y receta técnica. Pégala en el campo <strong>"Notas de la cita"</strong> al finalizar en Fresha.
+            </p>
+          </div>
+
+          {/* Copyable Technical Summary Box for Fresha Notes */}
+          <div className="bg-surface p-4 rounded-xl border border-primary/30 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-label uppercase tracking-wider text-primary font-bold">
+                Nota Técnica para pegar en Fresha:
+              </span>
+              <button
+                onClick={handleCopySummary}
+                className="text-xs font-label uppercase tracking-wider bg-primary/15 hover:bg-primary hover:text-on-primary text-primary px-3 py-1.5 rounded-lg font-bold transition-all flex items-center gap-1.5"
+              >
+                {copiedNote ? <Check size={13} /> : <Copy size={13} />}
+                <span>{copiedNote ? '¡Copiada al portapapeles!' : 'Copiar Nota'}</span>
+              </button>
+            </div>
+            <p className="text-xs text-on-surface font-mono bg-surface-container p-3 rounded-lg border border-outline-variant/15 leading-relaxed select-all">
+              {freshaPayload?.bookingSummary}
+            </p>
+          </div>
+
+          {/* Primary Actions: Fresha + Direct WhatsApp to Barbershop */}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <a
+              href={buildWhatsappDirectUrl(
+                shopWhatsapp,
+                `Hola ${shopName || 'SEUBAST'} 👋\nQuiero confirmar mi cita con esta Ficha Técnica:\n\n${freshaPayload?.bookingSummary || ''}`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto flex-1 bg-surface-container-high hover:bg-primary/15 text-primary border border-primary/50 py-4 px-6 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all shadow-lg flex items-center justify-center gap-2 text-center"
+            >
+              <MessageCircle size={16} />
+              <span>Enviar Ficha al WhatsApp de {shopName || 'la Barbería'}</span>
+            </a>
+            <a
+              href={freshaPayload?.freshaUrl || freshaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto flex-1 bg-primary text-on-primary py-4 px-6 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-all shadow-xl flex items-center justify-center gap-2 text-center"
+            >
+              <span>Confirmar en Fresha</span>
+              <ExternalLink size={16} />
+            </a>
+          </div>
+        </>
+      )}
+    </motion.div>
+  );
+}

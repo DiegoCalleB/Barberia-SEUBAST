@@ -1,62 +1,37 @@
 import { useEffect, useState } from 'react';
-import { auth, db, OperationType, handleFirestoreError } from './firebase';
-import { onAuthStateChanged, User } from 'firebase/auth';
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import type { UserProfile } from './firebaseSdk';
 
-export interface UserProfile {
-  uid: string;
-  email: string;
-  displayName: string;
-  photoURL: string;
-  role: 'admin' | 'client';
-  subscription?: {
-    plan: 'standard' | 'premium' | 'none';
-    expiresAt: string;
-  };
-}
+export type { UserProfile };
 
+// Sesión de usuario con Firebase cargado de forma perezosa: el SDK
+// (auth + firestore) se descarga con import() dinámico de
+// './firebaseSdk' al montar el hook y la sesión se resuelve de forma
+// asíncrona, sin bloquear el primer pintado. Mientras tanto,
+// `loading` sigue en true, como antes. La API pública del hook no
+// cambia: { user, profile, loading }.
 export function useAuth() {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      
-      if (firebaseUser) {
-        const userDocRef = doc(db, 'users', firebaseUser.uid);
-        
-        // Listen for profile changes
-        const unsubProfile = onSnapshot(userDocRef, (docSnap) => {
-          if (docSnap.exists()) {
-            setProfile(docSnap.data() as UserProfile);
-          } else {
-            // Create profile if it doesn't exist
-            const newProfile: UserProfile = {
-              uid: firebaseUser.uid,
-              email: firebaseUser.email || '',
-              displayName: firebaseUser.displayName || '',
-              photoURL: firebaseUser.photoURL || '',
-              role: 'client',
-            };
-            setDoc(userDocRef, newProfile).catch(e => handleFirestoreError(e, OperationType.WRITE, 'users'));
-            setProfile(newProfile);
-          }
-          setLoading(false);
-        }, (error) => {
-          handleFirestoreError(error, OperationType.GET, 'users');
-          setLoading(false);
-        });
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
 
-        return () => unsubProfile();
-      } else {
-        setProfile(null);
-        setLoading(false);
-      }
+    void import('./firebaseSdk').then(({ subscribeAuth }) => {
+      if (cancelled) return;
+      unsubscribe = subscribeAuth((state) => {
+        setUser(state.user);
+        setProfile(state.profile);
+        setLoading(state.loading);
+      });
     });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
   }, []);
 
   return { user, profile, loading };
