@@ -4,6 +4,7 @@ import { X, ChevronLeft, Settings, ExternalLink } from 'lucide-react';
 import { SERVICES, BARBER_EXTRAS } from '../constants';
 import { useBrandStore } from '../lib/brandStore';
 import { resolveBrandCatalog } from '../lib/catalog';
+import { resolveInitialBookingStyle } from '../lib/bookingStyle';
 import { BARBERS } from './booking/barbers';
 import { ServiceStep } from './booking/ServiceStep';
 import { StyleStep } from './booking/StyleStep';
@@ -128,59 +129,32 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
       }
 
       if (initialStyleId) {
-        let foundStyle: any =
-          COMBINED_STYLES.find(s => s.id === initialStyleId) ||
-          HAIRCUT_STYLES.find(s => s.id === initialStyleId) ||
-          BEARD_STYLES.find(s => s.id === initialStyleId);
-
-        let customRefCat: 'hair' | 'beard' | 'combined' | null = null;
-        if (!foundStyle && initialStyleId === 'custom-reference') {
+        // La resolución del estilo inicial vive en lib/bookingStyle.ts
+        // (función pura verificable en scripts/verify-fase9.ts): busca
+        // en el catálogo RESUELTO de la marca activa de arriba — con
+        // sus estilos propios —, compone los «pelo+barba» y mapea
+        // servicio y categoría. Aquí solo queda leer la referencia
+        // personalizada de localStorage, que es cosa del navegador.
+        let customReferenceStyle: any = null;
+        if (initialStyleId === 'custom-reference') {
           try {
             const raw = localStorage.getItem('seubast_custom_reference_style');
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              foundStyle = parsed;
-              customRefCat = parsed.category === 'both' ? 'combined' : (parsed.category || 'combined');
-            }
+            if (raw) customReferenceStyle = JSON.parse(raw);
           } catch {
             // ignore parse error
           }
         }
 
-        if (!foundStyle && initialStyleId.includes('+')) {
-          const [hairId, beardId] = initialStyleId.split('+');
-          const part1 = HAIRCUT_STYLES.find(s => s.id === hairId);
-          const part2 = BEARD_STYLES.find(s => s.id === beardId);
-          if (part1 && part2) {
-            const rawPrice = (part1.price || 0) + (part2.price || 0);
-            const rawDuration = (part1.duration || 0) + (part2.duration || 0);
-            foundStyle = {
-              id: initialStyleId,
-              name: `${part1.name} & ${part2.name}`,
-              image: part1.image,
-              price: Math.round(rawPrice * 0.85),
-              duration: Math.max(rawDuration - 10, 30)
-            };
-          }
-        }
+        const resolution = resolveInitialBookingStyle(
+          { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES },
+          initialStyleId,
+          customReferenceStyle
+        );
+        const service = SERVICES.find(s => s.id === resolution.serviceId);
 
-        const serviceId = customRefCat
-          ? (customRefCat === 'combined' ? 'corte-arreglo-barba-tradicional' : customRefCat === 'hair' ? 'corte-pelo' : 'perfilado-barba-maquina')
-          : initialStyleId.includes('+')
-            ? 'corte-arreglo-barba-tradicional'
-            : HAIRCUT_STYLES.some(s => s.id === initialStyleId)
-              ? 'corte-pelo'
-              : 'perfilado-barba-maquina';
-        const service = SERVICES.find(s => s.id === serviceId);
-
-        const cat = customRefCat || (initialStyleId.includes('+')
-          ? 'combined'
-          : HAIRCUT_STYLES.some(s => s.id === initialStyleId)
-            ? 'hair'
-            : 'beard');
-        setStyleCategory(cat);
+        setStyleCategory(resolution.category);
         setSelectedItem(service || null);
-        setSelectedStyle(foundStyle || null);
+        setSelectedStyle(resolution.style);
         setStep(initialBarberId ? 'date-time' : 'select-barber');
       } else {
         setStep('select-service');
