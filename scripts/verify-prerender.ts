@@ -1,0 +1,196 @@
+// Verificación del prerender de las páginas de estilos (postbuild).
+//
+// Se ejecuta DESPUÉS de `npm run build` (la build corre prebuild →
+// vite build → postbuild/prerender). Sin navegador y sin ejecutar JS:
+// lee los HTML generados en dist/ y comprueba que el contenido real de
+// cada ficha está EN el archivo (eso es lo que lee un rastreador).
+//
+// Comprobaciones:
+// 1. Existe un HTML prerenderizado por cada URL del sitemap que es
+//    índice o ficha de estilos (global o de marca), y el recuento
+//    cuadra con los grupos del sitemap.
+// 2. Cada ficha (global y de marca) contiene en el HTML su nombre, su
+//    descripción y su precio formateado, además de su <title> propio.
+// 3. Los índices contienen su encabezado y enlaces a sus fichas.
+// 4. La home y las homes de marca NO se han prerenderizado (siguen
+//    siendo la cáscara SPA de dist/index.html, sin marcador).
+// 5. Las rutas prerenderizadas conservan los assets de la SPA (el
+//    script del bundle) para que la app monte encima.
+
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findBrandPresetBySlug } from '../src/lib/brands';
+import { resolveBrandCatalog } from '../src/lib/catalog';
+import {
+  allGlobalStyles,
+  brandStylePath,
+  brandStylesIndexPath,
+  catalogEntries,
+  stylePath,
+  stylesIndexPath,
+} from '../src/lib/stylePages';
+import { SITE_ORIGIN, collectSitemapUrls } from './sitemap-data';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const distDir = join(repoRoot, 'dist');
+
+let failures = 0;
+function check(name: string, ok: boolean, detail?: string) {
+  if (ok) {
+    console.log(`  ✓ ${name}`);
+  } else {
+    failures += 1;
+    console.log(`  ✗ ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+function readDistPage(path: string): string | null {
+  const file = join(distDir, path, 'index.html');
+  if (!existsSync(file)) return null;
+  return readFileSync(file, 'utf8');
+}
+
+function readDistFlatPage(path: string): string | null {
+  const file = join(distDir, `${path}.html`);
+  if (!existsSync(file)) return null;
+  return readFileSync(file, 'utf8');
+}
+
+function formatPrice(price: number): string {
+  return `€${price.toFixed(2)}`;
+}
+
+// Los textos se comparan en su forma escapada para HTML: es la forma
+// correcta de que un nombre con «&» (p. ej. «Raya Lateral & Boxed»)
+// aparezca en el archivo, y la que un rastreador lee como «&».
+function esc(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const groups = collectSitemapUrls();
+const targetPaths = [
+  ...groups.stylesIndex,
+  ...groups.styleDetails,
+  ...groups.brandStylesIndex,
+  ...groups.brandStyleDetails,
+].map((url) => url.replace(SITE_ORIGIN, ''));
+
+console.log('== Existencia y recuento ==');
+const missingPages = targetPaths.filter((path) => readDistPage(path) === null);
+check(
+  `${targetPaths.length} páginas prerenderizadas (índices + fichas)`,
+  missingPages.length === 0,
+  missingPages.length > 0 ? `faltan: ${missingPages.slice(0, 5).join(', ')}` : undefined
+);
+const missingFlat = targetPaths.filter((path) => readDistFlatPage(path) === null);
+check(
+  `${targetPaths.length} copias planas <ruta>.html junto a cada carpeta`,
+  missingFlat.length === 0,
+  missingFlat.length > 0 ? `faltan: ${missingFlat.slice(0, 5).join(', ')}` : undefined
+);
+
+console.log('== Fichas globales: contenido en el HTML, sin JS ==');
+const globalEntries = allGlobalStyles();
+let globalOk = true;
+for (const entry of globalEntries) {
+  const html = readDistPage(stylePath(entry.id));
+  if (
+    !html ||
+    !html.includes(esc(entry.name)) ||
+    !html.includes(esc(entry.description)) ||
+    !html.includes(formatPrice(entry.price)) ||
+    !html.includes(`<title>${esc(entry.name)} · Estilista IA para barberías</title>`)
+  ) {
+    globalOk = false;
+    console.log(`    ✗ ficha global incompleta: ${entry.id}`);
+  }
+}
+check(`${globalEntries.length} fichas globales con nombre, descripción, precio y title`, globalOk);
+
+console.log('== Fichas por marca: contenido en el HTML, sin JS ==');
+let brandDetailCount = 0;
+let brandOk = true;
+for (const homeUrl of groups.brandHomes) {
+  const slug = homeUrl.replace(`${SITE_ORIGIN}/b/`, '');
+  const preset = findBrandPresetBySlug(slug);
+  if (!preset) {
+    brandOk = false;
+    continue;
+  }
+  const entries = catalogEntries(resolveBrandCatalog(preset.config));
+  for (const entry of entries) {
+    brandDetailCount += 1;
+    const html = readDistPage(brandStylePath(slug, entry.id));
+    if (
+      !html ||
+      !html.includes(esc(entry.name)) ||
+      !html.includes(esc(entry.description)) ||
+      !html.includes(formatPrice(entry.price)) ||
+      !html.includes(esc(preset.config.shopName)) ||
+      !html.includes(`<title>${esc(entry.name)} en ${esc(preset.config.shopName)} · Estilista IA para barberías</title>`)
+    ) {
+      brandOk = false;
+      console.log(`    ✗ ficha de marca incompleta: ${slug}/${entry.id}`);
+    }
+  }
+}
+check(`${brandDetailCount} fichas de marca con su contenido y su marca`, brandOk);
+check('el recuento de fichas de marca cuadra con el sitemap', brandDetailCount === groups.brandStyleDetails.length);
+
+console.log('== Índices ==');
+const globalIndex = readDistPage(stylesIndexPath());
+check(
+  'índice global con encabezado y enlaces a fichas',
+  !!globalIndex &&
+    globalIndex.includes('Todos los estilos') &&
+    globalEntries.every((entry) => globalIndex.includes(`href="${stylePath(entry.id)}"`))
+);
+let brandIndexOk = true;
+for (const indexUrl of groups.brandStylesIndex) {
+  const path = indexUrl.replace(SITE_ORIGIN, '');
+  const slug = path.split('/')[2];
+  const preset = findBrandPresetBySlug(slug);
+  const html = readDistPage(path);
+  if (!preset || !html || !html.includes(esc(`Estilos de ${preset.config.shopName}`))) {
+    brandIndexOk = false;
+    console.log(`    ✗ índice de marca incompleto: ${path}`);
+  }
+}
+check(`${groups.brandStylesIndex.length} índices de marca con su encabezado`, brandIndexOk);
+
+console.log('== Lo que NO se prerenderiza ==');
+const homeHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
+check('la home sigue siendo la cáscara SPA (sin marcador de prerender)', !homeHtml.includes('scripts/prerender.ts'));
+let brandHomeOk = true;
+for (const homeUrl of groups.brandHomes) {
+  const path = homeUrl.replace(SITE_ORIGIN, '');
+  if (existsSync(join(distDir, path, 'index.html')) || existsSync(join(distDir, `${path}.html`))) brandHomeOk = false;
+}
+check('las homes de marca no tienen HTML prerenderizado propio', brandHomeOk);
+check(
+  'sin carpeta ni archivo embed prerenderizado',
+  !existsSync(join(distDir, 'embed')) && !existsSync(join(distDir, 'embed.html'))
+);
+
+console.log('== La SPA sigue montando encima ==');
+const sample = readDistPage(stylePath(globalEntries[0].id)) ?? '';
+check(
+  'la ficha prerenderizada conserva el script del bundle y el root',
+  sample.includes('<script type="module"') && sample.includes('<div id="root">') && sample.includes('id="root"')
+);
+check(
+  'la ficha trae canonical y og:image absolutos',
+  sample.includes(`<link rel="canonical" href="${SITE_ORIGIN}${stylePath(globalEntries[0].id)}"`) &&
+    sample.includes('<meta property="og:image" content="https://')
+);
+
+if (failures > 0) {
+  console.log(`\nTODO MAL: ${failures} comprobación(es) fallaron`);
+  process.exit(1);
+}
+console.log('\nTODO CORRECTO');
