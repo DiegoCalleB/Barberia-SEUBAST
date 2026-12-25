@@ -12,8 +12,9 @@
 // 2. Cada ficha (global y de marca) contiene en el HTML su nombre, su
 //    descripción y su precio formateado, además de su <title> propio.
 // 3. Los índices contienen su encabezado y enlaces a sus fichas.
-// 4. La home y las homes de marca NO se han prerenderizado (siguen
-//    siendo la cáscara SPA de dist/index.html, sin marcador).
+// 4. Las homes de marca SÍ se prerenderizan con su contenido público
+//    (nombre, tagline, dirección y servicios con precio); la home
+//    global NO (sigue siendo la cáscara SPA de dist/index.html).
 // 5. Las rutas prerenderizadas conservan los assets de la SPA (el
 //    script del bundle) para que la app monte encima.
 
@@ -76,6 +77,7 @@ const groups = collectSitemapUrls();
 const targetPaths = [
   ...groups.stylesIndex,
   ...groups.styleDetails,
+  ...groups.brandHomes,
   ...groups.brandStylesIndex,
   ...groups.brandStyleDetails,
 ].map((url) => url.replace(SITE_ORIGIN, ''));
@@ -83,7 +85,7 @@ const targetPaths = [
 console.log('== Existencia y recuento ==');
 const missingPages = targetPaths.filter((path) => readDistPage(path) === null);
 check(
-  `${targetPaths.length} páginas prerenderizadas (índices + fichas)`,
+  `${targetPaths.length} páginas prerenderizadas (índices + fichas + homes de marca)`,
   missingPages.length === 0,
   missingPages.length > 0 ? `faltan: ${missingPages.slice(0, 5).join(', ')}` : undefined
 );
@@ -163,15 +165,41 @@ for (const indexUrl of groups.brandStylesIndex) {
 }
 check(`${groups.brandStylesIndex.length} índices de marca con su encabezado`, brandIndexOk);
 
+console.log('== Homes de marca: contenido en el HTML, sin JS ==');
+let brandHomeContentOk = true;
+for (const homeUrl of groups.brandHomes) {
+  const path = homeUrl.replace(SITE_ORIGIN, '');
+  const slug = path.replace('/b/', '');
+  const preset = findBrandPresetBySlug(slug);
+  const html = readDistPage(path);
+  if (!preset || !html) {
+    brandHomeContentOk = false;
+    console.log(`    ✗ home de marca sin prerender: ${path}`);
+    continue;
+  }
+  const entries = catalogEntries(resolveBrandCatalog(preset.config));
+  const ok =
+    html.includes(esc(preset.config.shopName)) &&
+    html.includes(esc(preset.config.shopSubtitle)) &&
+    html.includes(esc(preset.config.shopAddress)) &&
+    html.includes(`<title>${esc(preset.config.shopName)} · Estilista IA para barberías</title>`) &&
+    html.includes(`href="${brandStylesIndexPath(slug)}"`) &&
+    entries.every(
+      (entry) =>
+        html.includes(esc(entry.name)) &&
+        html.includes(formatPrice(entry.price)) &&
+        html.includes(`href="${brandStylePath(slug, entry.id)}"`)
+    );
+  if (!ok) {
+    brandHomeContentOk = false;
+    console.log(`    ✗ home de marca incompleta: ${path}`);
+  }
+}
+check(`${groups.brandHomes.length} homes de marca con nombre, tagline, dirección y servicios con precio`, brandHomeContentOk);
+
 console.log('== Lo que NO se prerenderiza ==');
 const homeHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
 check('la home sigue siendo la cáscara SPA (sin marcador de prerender)', !homeHtml.includes('scripts/prerender.ts'));
-let brandHomeOk = true;
-for (const homeUrl of groups.brandHomes) {
-  const path = homeUrl.replace(SITE_ORIGIN, '');
-  if (existsSync(join(distDir, path, 'index.html')) || existsSync(join(distDir, `${path}.html`))) brandHomeOk = false;
-}
-check('las homes de marca no tienen HTML prerenderizado propio', brandHomeOk);
 check(
   'sin carpeta ni archivo embed prerenderizado',
   !existsSync(join(distDir, 'embed')) && !existsSync(join(distDir, 'embed.html'))
