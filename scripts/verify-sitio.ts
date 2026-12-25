@@ -25,7 +25,7 @@
 // si algo no cuadra, sale en la lista y el proceso termina con error.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND_PRESETS, findBrandPresetBySlug } from '../src/lib/brands';
@@ -244,6 +244,30 @@ async function main(): Promise<void> {
       if (status !== 200) fail(`${SITE_ORIGIN}/embed/${preset.slug}`, `HTTP ${status}`);
     }
     ok(`/embed/<slug> comprobado para ${BRAND_PRESETS.length} marcas`);
+
+    console.log('== Rutas SPA en vercel.json ==');
+    // vite preview sirve la SPA en cualquier ruta, pero Vercel solo aplica el
+    // fallback a las rutas listadas en rewrites: una ruta SPA nueva sin su
+    // rewrite da 404 en producción (pasó con /b/:slug/panel, PR #16).
+    const vercelCfg = JSON.parse(readFileSync(join(repoRoot, 'vercel.json'), 'utf8')) as {
+      rewrites?: { source: string }[];
+    };
+    const rewriteSources = new Set((vercelCfg.rewrites ?? []).map((r) => r.source));
+    const SPA_ROUTES = [
+      '/b/:slug',
+      '/b/:slug/panel',
+      '/embed/:slug',
+      '/estilos',
+      '/estilos/:styleId',
+      '/b/:slug/estilos',
+      '/b/:slug/estilos/:styleId',
+    ];
+    for (const route of SPA_ROUTES) {
+      if (!rewriteSources.has(route)) {
+        fail('vercel.json', `falta el rewrite de la ruta SPA ${route} (en Vercel daría 404)`);
+      }
+    }
+    ok(`vercel.json cubre las ${SPA_ROUTES.length} rutas SPA`);
 
     console.log('== API local ==');
     if (upApi) {
