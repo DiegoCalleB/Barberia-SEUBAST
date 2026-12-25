@@ -1,3 +1,5 @@
+import { recordTiming } from '../lib/tryonCache';
+
 export interface ProVerdict {
   headline: string;
   whyFaceShape: string;
@@ -75,6 +77,7 @@ export async function analyzeFace(
   profile: ClientProfileInput = {}
 ): Promise<StylistAnalysis> {
   const fallback = 'No se ha podido analizar la foto. Inténtalo de nuevo en unos segundos.';
+  const startedAt = performance.now();
   let response: Response;
   let data: any;
   try {
@@ -93,6 +96,7 @@ export async function analyzeFace(
     throw new Error(apiErrorMessage(data, response.status, fallback));
   }
 
+  recordTiming('analyze', performance.now() - startedAt, 'network');
   return data as StylistAnalysis;
 }
 
@@ -116,6 +120,7 @@ export async function analyzeReferenceStyle(
   referenceImageBase64: string
 ): Promise<ReferenceStyleAnalysis> {
   const fallback = 'No se ha podido analizar la foto de referencia. Inténtalo de nuevo en unos segundos.';
+  const startedAt = performance.now();
   let response: Response;
   let data: any;
   try {
@@ -130,6 +135,7 @@ export async function analyzeReferenceStyle(
     throw new Error(apiErrorMessage(data, response.status, fallback));
   }
 
+  recordTiming('analyze-reference', performance.now() - startedAt, 'network');
   return data as ReferenceStyleAnalysis;
 }
 
@@ -145,6 +151,7 @@ export async function generateTryOn(
   referenceImageBase64?: string
 ): Promise<string> {
   const fallback = 'No se ha podido generar la vista previa. Inténtalo de nuevo en unos segundos.';
+  const startedAt = performance.now();
   let response: Response;
   let data: any;
   try {
@@ -167,5 +174,6 @@ export async function generateTryOn(
     throw new Error(apiErrorMessage(data, response.status, fallback));
   }
 
+  recordTiming('try-on', performance.now() - startedAt, 'network');
   return data.imageUrl;
 }

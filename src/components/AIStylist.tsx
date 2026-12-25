@@ -46,6 +46,8 @@ import {
   StyleVibe,
   MaintenanceLevel
 } from '../constants';
+import { buildTryOnKey, requestTryOn, recordTiming } from '../lib/tryonCache';
+import type { TryOnKeyParams } from '../lib/tryonCache';
 import { useAuth } from '../lib/useAuth';
 import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
 import { resolveBrandCatalog } from '../lib/catalog';
@@ -97,6 +99,36 @@ export function AIStylist({
   // Instant 120fps Before/After Split Slider refs (no React re-render on pointer move)
   const [compareMode, setCompareMode] = useState<'slider' | 'clean'>('slider');
   const sliderPosRef = useRef<number>(50);
+
+  // Pasada de velocidad del try-on (ver src/lib/tryonCache.ts):
+  // - photoEpochRef: se incrementa cada vez que cambia la foto o se
+  //   reinicia el flujo. Una generación que termina con una época distinta
+  //   a la de su arranque NO toca el estado: su resultado queda en la
+  //   caché (con su clave, atada a la foto vieja) pero no se muestra.
+  // - tryOnSeqRef: secuencia de generaciones; solo la última lanzada
+  //   puede mover el espejo (overlay, spinner, errores). Las demás
+  //   guardan su resultado en su diccionario y en la caché, sin estorbar.
+  // - lookSlotKeysRef: clave de try-on con la que se generó cada hueco
+  //   (diccionario|styleId). Si el cliente cambia los modificadores
+  //   (degradado, acabado, extras, instrucciones), la clave cambia y el
+  //   hueco se regenera en vez de enseñar la imagen del ajuste anterior.
+  // - autoTryOnTimerRef: arranque diferido (600 ms) al seleccionar un
+  //   estilo del catálogo, para no quemar una llamada por cada toque
+  //   intermedio pelo→barba.
+  const photoEpochRef = useRef<number>(0);
+  const tryOnSeqRef = useRef<number>(0);
+  const lookSlotKeysRef = useRef<Record<string, string>>({});
+  const autoTryOnTimerRef = useRef<number | null>(null);
+
+  const invalidatePhotoFlow = () => {
+    photoEpochRef.current += 1;
+    lookSlotKeysRef.current = {};
+    if (autoTryOnTimerRef.current !== null) {
+      window.clearTimeout(autoTryOnTimerRef.current);
+      autoTryOnTimerRef.current = null;
+    }
+  };
+
   const isDraggingSliderRef = useRef<boolean>(false);
   const mirrorContainerRef = useRef<HTMLDivElement>(null);
   const sliderOverlayRef = useRef<HTMLImageElement>(null);
@@ -500,6 +532,7 @@ export function AIStylist({
 
   // 1-Tap "Nuevo Cliente" Reset for Barbershop Tablet / Chair Station Mode
   const handleNewClientReset = () => {
+    invalidatePhotoFlow();
     setImage(null);
     setShowTryOn(false);
     setSelectedOverlay(null);
@@ -563,6 +596,57 @@ export function AIStylist({
           );
         } catch {
           // ignore storage errors
+        }
+
+        // Pre-generación del look de referencia, en segundo plano.
+        // Ojo: el try-on NO puede lanzarse en paralelo con
+        // analyze-reference, porque su instrucción de estilo ES el
+        // aiPrompt que devuelve ese análisis (dependencia real, no
+        // evitable). Lo que sí se gana: la generación arranca en este
+        // mismo instante, sin esperar a que el cliente pulse
+        // «Probar en Mí»; cuando lo pulse, el resultado ya estará en la
+        // caché/diccionario o se sumará a esta misma promesa. Si no hay
+        // foto del cliente todavía, no hay nada que pre-generar. Fallo
+        // silencioso: el botón reintenta como llamada normal.
+        if (image) {
+          const clientPhoto = image;
+          const epochAtStart = photoEpochRef.current;
+          const warmParams: TryOnKeyParams = {
+            image: clientPhoto,
+            styleId: 'custom-reference',
+            styleName: extracted.styleName,
+            category: extracted.category,
+            styleInstruction: extracted.aiPrompt,
+            customInstructions: buildModifierInstructions(),
+            perspective: 'front',
+            aspectRatio: '3:4',
+            growthStage: 'fresh',
+            referenceImage: refDataUrl
+          };
+          void requestTryOn(
+            warmParams,
+            () =>
+              generateTryOn(
+                clientPhoto,
+                extracted.styleName,
+                extracted.category,
+                warmParams.customInstructions || '',
+                extracted.aiPrompt,
+                'front',
+                '3:4',
+                'fresh',
+                refDataUrl
+              ),
+            { origin: 'pregen' }
+          )
+            .then(result => {
+              if (photoEpochRef.current !== epochAtStart) return;
+              setGeneratedLooks(prev => ({ ...prev, 'custom-reference': result }));
+              lookSlotKeysRef.current['front|custom-reference'] = buildTryOnKey(warmParams);
+            })
+            .catch(() => {
+              // Silencioso a propósito: es una pre-generación.
+            });
         }
       } catch (err: any) {
         setGenerationError(err?.message || 'No se pudo analizar la foto de referencia.');
@@ -937,6 +1021,7 @@ export function AIStylist({
 
     const chosen = presets[presetId];
     const comboKey = `${chosen.hairId}+${chosen.beardId}`;
+    invalidatePhotoFlow();
     setImage(chosen.beforeImg);
     setSelectedHairId(chosen.hairId);
     setSelectedBeardId(chosen.beardId);
@@ -1090,6 +1175,7 @@ export function AIStylist({
         true
       );
       if (dataUrl) {
+        invalidatePhotoFlow();
         setImage(dataUrl);
         setShowTryOn(false);
         setSelectedOverlay(null);
@@ -1118,6 +1204,7 @@ export function AIStylist({
         const img = new Image();
         img.onload = () => {
           const normalized = drawNormalizedPortrait3x4(img, img.naturalWidth, img.naturalHeight, false);
+          invalidatePhotoFlow();
           setImage(normalized || rawDataUrl);
           setShowTryOn(false);
           setSelectedOverlay(null);
@@ -1127,6 +1214,7 @@ export function AIStylist({
           setAnalysis(null);
         };
         img.onerror = () => {
+          invalidatePhotoFlow();
           setImage(rawDataUrl);
           setShowTryOn(false);
           setSelectedOverlay(null);
@@ -1189,7 +1277,12 @@ export function AIStylist({
           if (BEARD_STYLES.some(s => s.id === topRec.styleId)) setSelectedBeardId(topRec.styleId);
         }
 
-        handleTryOn(topRec.styleId, undefined, false, sourceImage);
+        // Pre-generación del look recomendado nº 1 (solo ese: cada
+        // generación es una llamada de pago a Gemini). Arranca mientras
+        // el cliente lee el veredicto; si luego pide ese look, se suma
+        // a esta misma promesa vía requestTryOn (sin duplicar llamada)
+        // y si la pre-generación falla, no se le enseña ningún error.
+        handleTryOn(topRec.styleId, undefined, false, sourceImage, undefined, 'pregen');
       }
     } catch {
       setGenerationError("No se pudo completar el diagnóstico facial. Hazte una foto frontal con buena iluminación.");
@@ -1203,7 +1296,9 @@ export function AIStylist({
     overridePerspective?: 'front' | 'side' | 'back',
     forceRegenerate: boolean = false,
     explicitImage?: string,
-    overrideGrowthStage?: GrowthStage
+    overrideGrowthStage?: GrowthStage,
+    origin: 'pregen' | 'user' = 'user',
+    overrideReferenceAnalysis?: ReferenceStyleAnalysis | null
   ) => {
     let sourceImage = explicitImage || image;
     if ((!sourceImage || isCameraOpen) && cameraStreamActive) {
@@ -1213,10 +1308,15 @@ export function AIStylist({
       startCamera(false);
       return;
     }
+    // Época de la foto DESPUÉS de resolverla (capturar desde la cámara la
+    // renueva). Si la época cambia mientras se genera, el resultado no se
+    // muestra: queda en la caché, atado a su foto, y nada más.
+    const epochAtStart = photoEpochRef.current;
 
     const finalStyleId = styleId || activeStyleKey;
     const targetPerspective = overridePerspective || perspective;
     const targetGrowthStage = overrideGrowthStage || growthStage;
+    const refAnalysis = overrideReferenceAnalysis !== undefined ? overrideReferenceAnalysis : referenceAnalysis;
 
     if (styleId && styleId !== 'custom-reference') {
       setUseCustomReference(false);
@@ -1234,30 +1334,26 @@ export function AIStylist({
     }
 
     let targetLooksDict = generatedLooks;
+    let dictName: 'front' | 'side' | 'back' | '2weeks' | '4weeks' = 'front';
     if (targetPerspective === 'side') {
       targetLooksDict = generatedLooksSide;
+      dictName = 'side';
     } else if (targetPerspective === 'back') {
       targetLooksDict = generatedLooksBack;
+      dictName = 'back';
     } else if (targetGrowthStage === '2weeks') {
       targetLooksDict = generatedLooks2Weeks;
+      dictName = '2weeks';
     } else if (targetGrowthStage === '4weeks') {
       targetLooksDict = generatedLooks4Weeks;
-    }
-
-    if (!forceRegenerate && targetLooksDict[finalStyleId]) {
-      setSelectedOverlay(finalStyleId);
-      setViewMode('single');
-      setShowTryOn(true);
-      if (overridePerspective) setPerspective(overridePerspective);
-      if (overrideGrowthStage) setGrowthStage(overrideGrowthStage);
-      return;
+      dictName = '4weeks';
     }
 
     let styleName = "";
     let styleInstruction = "";
-    if (finalStyleId === 'custom-reference' && referenceAnalysis) {
-      styleName = referenceAnalysis.styleName;
-      styleInstruction = referenceAnalysis.aiPrompt;
+    if (finalStyleId === 'custom-reference' && refAnalysis) {
+      styleName = refAnalysis.styleName;
+      styleInstruction = refAnalysis.aiPrompt;
     } else if (finalStyleId.includes('+')) {
       const [hairId, beardId] = finalStyleId.split('+');
       const hairStyle = HAIRCUT_STYLES.find(s => s.id === hairId);
@@ -1273,6 +1369,52 @@ export function AIStylist({
       styleInstruction = style.aiPrompt || '';
     }
 
+    const targetCat: 'hair' | 'beard' | 'both' =
+      finalStyleId === 'custom-reference' && refAnalysis
+        ? refAnalysis.category
+        : finalStyleId.includes('+')
+          ? 'both'
+          : HAIRCUT_STYLES.some(s => s.id === finalStyleId)
+            ? 'hair'
+            : 'beard';
+    const fullCustomInstructions = buildModifierInstructions();
+    const referenceForTryOn =
+      finalStyleId === 'custom-reference' && referenceImage ? referenceImage : undefined;
+
+    // Clave exacta de esta generación: si los modificadores cambian, la
+    // clave cambia y el hueco del diccionario ya no vale (aunque tenga
+    // una imagen de un ajuste anterior).
+    const keyParams: TryOnKeyParams = {
+      image: sourceImage,
+      styleId: finalStyleId,
+      styleName,
+      category: targetCat,
+      styleInstruction,
+      customInstructions: fullCustomInstructions,
+      perspective: targetPerspective,
+      aspectRatio: '3:4',
+      growthStage: targetGrowthStage,
+      referenceImage: referenceForTryOn
+    };
+    const tryOnKey = buildTryOnKey(keyParams);
+    const slotId = `${dictName}|${finalStyleId}`;
+
+    if (!forceRegenerate && targetLooksDict[finalStyleId]) {
+      const recordedKey = lookSlotKeysRef.current[slotId];
+      // Sin clave registrada (p. ej. el look de un preset de demo) se
+      // enseña tal cual; con clave distinta, hay que regenerar.
+      if (!recordedKey || recordedKey === tryOnKey) {
+        recordTiming('try-on', 0, 'cache');
+        setSelectedOverlay(finalStyleId);
+        setViewMode('single');
+        setShowTryOn(true);
+        if (overridePerspective) setPerspective(overridePerspective);
+        if (overrideGrowthStage) setGrowthStage(overrideGrowthStage);
+        return;
+      }
+    }
+
+    const seq = ++tryOnSeqRef.current;
     setGeneratingStyleId(finalStyleId);
     setIsGeneratingTryOn(true);
     setGenerationError(null);
@@ -1281,27 +1423,30 @@ export function AIStylist({
     if (overrideGrowthStage) setGrowthStage(overrideGrowthStage);
 
     try {
-      const fullCustomInstructions = buildModifierInstructions();
-      const targetCat =
-        finalStyleId === 'custom-reference' && referenceAnalysis
-          ? referenceAnalysis.category
-          : finalStyleId.includes('+')
-            ? 'both'
-            : HAIRCUT_STYLES.some(s => s.id === finalStyleId)
-              ? 'hair'
-              : 'beard';
-
-      const result = await generateTryOn(
-        sourceImage,
-        styleName,
-        targetCat,
-        fullCustomInstructions,
-        styleInstruction,
-        targetPerspective,
-        '3:4',
-        targetGrowthStage,
-        finalStyleId === 'custom-reference' && referenceImage ? referenceImage : undefined
+      // requestTryOn deduplica por clave: si este look ya se está
+      // generando (p. ej. la pre-generación del recomendado nº 1), nos
+      // sumamos a esa misma promesa; si ya se generó antes en este
+      // navegador, sale de la caché persistente sin llamar a Gemini.
+      const result = await requestTryOn(
+        keyParams,
+        () =>
+          generateTryOn(
+            sourceImage as string,
+            styleName,
+            targetCat,
+            fullCustomInstructions,
+            styleInstruction,
+            targetPerspective,
+            '3:4',
+            targetGrowthStage,
+            referenceForTryOn
+          ),
+        { force: forceRegenerate, origin }
       );
+
+      // La foto cambió o se reinició el flujo mientras se generaba:
+      // el resultado queda en la caché, pero no se muestra.
+      if (photoEpochRef.current !== epochAtStart) return;
 
       if (targetPerspective === 'side') {
         setGeneratedLooksSide(prev => ({ ...prev, [finalStyleId]: result }));
@@ -1314,16 +1459,46 @@ export function AIStylist({
       } else {
         setGeneratedLooks(prev => ({ ...prev, [finalStyleId]: result }));
       }
+      lookSlotKeysRef.current[slotId] = tryOnKey;
 
-      sliderPosRef.current = 50;
-      setSelectedOverlay(finalStyleId);
-      setViewMode('single');
+      // Solo la generación más reciente mueve el espejo; una anterior
+      // que termine tarde guarda su resultado sin robar la pantalla.
+      if (seq === tryOnSeqRef.current) {
+        sliderPosRef.current = 50;
+        setSelectedOverlay(finalStyleId);
+        setViewMode('single');
+      }
     } catch (err: any) {
-      setGenerationError(err.message || "Error al generar la simulación. Inténtalo de nuevo con una foto clara.");
+      // Un fallo de pre-generación es silencioso: si el cliente pide el
+      // look expresamente, se reintenta como llamada normal y entonces
+      // sí se le enseña el error humano de siempre.
+      if (origin === 'user' && seq === tryOnSeqRef.current && photoEpochRef.current === epochAtStart) {
+        setGenerationError(err.message || "Error al generar la simulación. Inténtalo de nuevo con una foto clara.");
+      }
     } finally {
-      setIsGeneratingTryOn(false);
-      setGeneratingStyleId(null);
+      if (seq === tryOnSeqRef.current) {
+        setIsGeneratingTryOn(false);
+        setGeneratingStyleId(null);
+      }
     }
+  };
+
+  // Arranque inmediato al seleccionar estilo en el catálogo: la
+  // generación empieza al elegir (con 600 ms de margen para no quemar
+  // una llamada por cada toque intermedio al ajustar pelo y barba por
+  // separado), sin esperar al botón «Probar en el Espejo». Sin foto
+  // todavía, seleccionar solo marca el estilo, como siempre.
+  const scheduleAutoTryOn = (comboKey: string) => {
+    if (!image) return;
+    const epochAtSchedule = photoEpochRef.current;
+    if (autoTryOnTimerRef.current !== null) {
+      window.clearTimeout(autoTryOnTimerRef.current);
+    }
+    autoTryOnTimerRef.current = window.setTimeout(() => {
+      autoTryOnTimerRef.current = null;
+      if (photoEpochRef.current !== epochAtSchedule) return;
+      void handleTryOn(comboKey);
+    }, 600);
   };
 
   return (
@@ -2020,6 +2195,7 @@ export function AIStylist({
                                     onClick={() => {
                                       setSelectedHairId(style.id);
                                       setUseCustomReference(false);
+                                      scheduleAutoTryOn(category === 'both' ? `${style.id}+${selectedBeardId}` : style.id);
                                     }}
                                     className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
                                       isSelected
@@ -2071,6 +2247,7 @@ export function AIStylist({
                                     onClick={() => {
                                       setSelectedBeardId(style.id);
                                       setUseCustomReference(false);
+                                      scheduleAutoTryOn(category === 'both' ? `${selectedHairId}+${style.id}` : style.id);
                                     }}
                                     className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
                                       isSelected
@@ -2462,7 +2639,7 @@ export function AIStylist({
                                 </span>
                                 <div className="flex items-center gap-2 pt-1">
                                   <button
-                                    onClick={() => handleTryOn('custom-reference', 'front', true)}
+                                    onClick={() => handleTryOn('custom-reference', 'front', false)}
                                     disabled={isGeneratingTryOn}
                                     className="bg-primary text-on-primary px-3 py-1.5 rounded-lg text-[10px] font-label uppercase tracking-wider font-bold hover:bg-primary/90 transition-all"
                                   >
