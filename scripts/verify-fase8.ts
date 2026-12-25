@@ -149,7 +149,7 @@ check('custom: nombre sin HTML', dirtyName?.name, 'bCorte/b Estrella');
 
 // --- Las constantes globales no mutan al resolver con customs ---
 check('HAIRCUT_STYLES intacto tras customs', HAIRCUT_STYLES.some((s) => s.id === 'corte-de-la-casa'), false);
-check('nº de presets sigue siendo 4', BRAND_PRESETS.length, 4);
+check('nº de presets sigue siendo 10', BRAND_PRESETS.length, 10);
 
 console.log(failures === 0 ? '\nTODO CORRECTO' : `\n${failures} FALLOS`);
 process.exit(failures === 0 ? 0 : 1);
