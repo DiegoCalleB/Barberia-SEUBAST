@@ -31,28 +31,66 @@ export interface ClientProfileInput {
   maintenanceLevel?: string;
 }
 
+// --- Errores humanos -------------------------------------------------------
+// La API puede fallar devolviendo algo que NO es JSON (un 404 de la
+// plataforma, una página de error…): parsear eso a ciegas enseñaba al
+// usuario el error técnico crudo («Unexpected token 'T', "The page c"...»)
+// cuando el despliegue de Vercel no tenía funciones de API. Regla: jamás
+// se muestra al usuario un mensaje técnico; si la respuesta no es JSON
+// válido o es un 5xx, se lanza el mensaje amable de cada operación. Los
+// errores 4xx de la API ya vienen redactados en español para el usuario
+// (validación, foto demasiado grande, rate limit, seguridad del modelo)
+// y esos sí se muestran tal cual.
+
+async function readJsonSafely(response: Response): Promise<any | null> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+function apiErrorMessage(data: any, status: number, fallback: string): string {
+  if (status < 500 && data && typeof data.error === 'string' && data.error) {
+    return data.error;
+  }
+  return fallback;
+}
+
+async function postJson(url: string, payload: unknown): Promise<{ response: Response; data: any }> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafely(response);
+  return { response, data };
+}
+
 export async function analyzeFace(
   imageBase64: string,
   category: 'hair' | 'beard' | 'both' = 'both',
   profile: ClientProfileInput = {}
 ): Promise<StylistAnalysis> {
-  const response = await fetch('/api/stylist/analyze', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+  const fallback = 'No se ha podido analizar la foto. Inténtalo de nuevo en unos segundos.';
+  let response: Response;
+  let data: any;
+  try {
+    ({ response, data } = await postJson('/api/stylist/analyze', {
       imageBase64,
       category,
       ageGroup: profile.ageGroup || 'auto',
       styleVibe: profile.styleVibe || 'auto',
       maintenanceLevel: profile.maintenanceLevel || 'medio',
-    }),
-  });
+    }));
+  } catch {
+    throw new Error(fallback);
+  }
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || 'Error al analizar la imagen.');
+  if (!response.ok || !data) {
+    throw new Error(apiErrorMessage(data, response.status, fallback));
   }
 
   return data as StylistAnalysis;
@@ -77,17 +115,19 @@ export interface ReferenceStyleAnalysis {
 export async function analyzeReferenceStyle(
   referenceImageBase64: string
 ): Promise<ReferenceStyleAnalysis> {
-  const response = await fetch('/api/stylist/analyze-reference', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ referenceImageBase64 }),
-  });
+  const fallback = 'No se ha podido analizar la foto de referencia. Inténtalo de nuevo en unos segundos.';
+  let response: Response;
+  let data: any;
+  try {
+    ({ response, data } = await postJson('/api/stylist/analyze-reference', {
+      referenceImageBase64,
+    }));
+  } catch {
+    throw new Error(fallback);
+  }
 
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || 'No se pudo analizar la foto de referencia.');
+  if (!response.ok || !data) {
+    throw new Error(apiErrorMessage(data, response.status, fallback));
   }
 
   return data as ReferenceStyleAnalysis;
@@ -104,12 +144,11 @@ export async function generateTryOn(
   growthStage: GrowthStage = 'fresh',
   referenceImageBase64?: string
 ): Promise<string> {
-  const response = await fetch('/api/stylist/try-on', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
+  const fallback = 'No se ha podido generar la vista previa. Inténtalo de nuevo en unos segundos.';
+  let response: Response;
+  let data: any;
+  try {
+    ({ response, data } = await postJson('/api/stylist/try-on', {
       imageBase64,
       styleName,
       category,
@@ -119,15 +158,13 @@ export async function generateTryOn(
       aspectRatio,
       growthStage,
       referenceImageBase64,
-    }),
-  });
+    }));
+  } catch {
+    throw new Error(fallback);
+  }
 
-  const data = await response.json();
-  if (!response.ok || !data.imageUrl) {
-    throw new Error(
-      data.error ||
-        'No se pudo generar la vista previa en este intento. Inténtalo de nuevo con una foto clara.'
-    );
+  if (!response.ok || !data || !data.imageUrl) {
+    throw new Error(apiErrorMessage(data, response.status, fallback));
   }
 
   return data.imageUrl;
