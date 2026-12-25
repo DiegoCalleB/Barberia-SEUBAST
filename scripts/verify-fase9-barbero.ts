@@ -1,0 +1,396 @@
+// Verificación de la Fase 9 (parte del BARBERO): panel del barbero
+// (punto 1: agenda del día, validación del catálogo con overrides y
+// «lo más probado»), WhatsApp de reserva enriquecido (punto 2) y
+// recordatorio de mantenimiento (punto 5).
+//
+// Uso: npx tsx scripts/verify-fase9-barbero.ts
+// Sale con código 1 si alguna comprobación falla.
+//
+// Se comprueba con código, sobre las funciones REALES que consume la
+// app:
+// - applyCatalogOverrides (src/lib/catalogOverrides.ts): apagar un
+//   estilo lo elimina del catálogo resuelto que ven espejo, reserva,
+//   banda de espera y repetir-corte; el precio/duración corregidos
+//   ganan a los del pack; sin overrides se devuelve el mismo objeto y
+//   restablecer deja el catálogo generado intacto. Y su almacenamiento
+//   (clave `barberia:<slug>:catalog-overrides`, saneado incluido).
+// - La agenda (src/lib/barberAgenda.ts): reservas demo deterministas
+//   (misma semilla → mismas reservas) mezcladas en orden horario con
+//   la cola real de `barberia:<slug>:queue`.
+// - El contador de try-ons (src/lib/tryonStats.ts).
+// - El mensaje de WhatsApp (src/lib/bookingMessage.ts): estilo,
+//   precio, duración y enlace absoluto a la ficha del estilo.
+// - El recordatorio (src/lib/maintenance.ts): la cadencia sale del
+//   `maintenanceDays` real de las recetas; sin dato, no hay línea.
+// - El cableado, por lectura de fuentes: ruta perezosa del panel en
+//   App (y el panel FUERA del sitemap), consumo de overrides en
+//   espejo/reserva/banda, incremento del contador en AIStylist y uso
+//   del mensaje enriquecido en el paso final de la reserva.
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { findBrandPresetBySlug } from '../src/lib/brands';
+import { resolveBrandCatalog } from '../src/lib/catalog';
+import { catalogEntries } from '../src/lib/stylePages';
+import {
+  applyCatalogOverrides,
+  catalogOverridesKey,
+  readCatalogOverrides,
+  writeCatalogOverrides,
+  type CatalogOverrides,
+} from '../src/lib/catalogOverrides';
+import { buildDayAgenda, demoBookingsForDay } from '../src/lib/barberAgenda';
+import { rankTryOns, readTryOnCounts, recordTryOn, totalTryOns, tryonStatsKey } from '../src/lib/tryonStats';
+import {
+  buildBookingWhatsappMessage,
+  formatEuroAmount,
+  styleSheetUrl,
+} from '../src/lib/bookingMessage';
+import {
+  buildMaintenanceReminder,
+  maintenanceReturnDate,
+  parseMaintenanceDays,
+} from '../src/lib/maintenance';
+import {
+  estimateWait,
+  joinQueue,
+  readQueue,
+  type KeyValueStorage,
+  type WaitQueueEntry,
+} from '../src/lib/waitQueue';
+
+let failures = 0;
+function check(label: string, actual: unknown, expected: unknown) {
+  const ok = JSON.stringify(actual) === JSON.stringify(expected);
+  if (!ok) failures++;
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${label} → ${JSON.stringify(actual)}${ok ? '' : ` (esperado ${JSON.stringify(expected)})`}`);
+}
+function checkTrue(label: string, cond: boolean, detail?: unknown) {
+  if (!cond) failures++;
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${label}${detail !== undefined ? ` → ${JSON.stringify(detail)}` : ''}`);
+}
+
+function memoryStorage(): KeyValueStorage & { has: (key: string) => boolean } {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => { map.set(key, value); },
+    removeItem: (key) => { map.delete(key); },
+    has: (key) => map.has(key),
+  };
+}
+
+const bilbao = findBrandPresetBySlug('bilbao')!;
+const salamanca = findBrandPresetBySlug('salamanca')!;
+const zaragoza = findBrandPresetBySlug('zaragoza')!;
+const at = (hour: number, minute = 0) => new Date(2026, 0, 15, hour, minute, 0);
+
+// ===========================================================================
+// Punto 1b — applyCatalogOverrides sobre el catálogo resuelto
+// ===========================================================================
+
+const bilbaoCatalog = resolveBrandCatalog(bilbao.config);
+const bilbaoEntries = catalogEntries(bilbaoCatalog);
+
+checkTrue(
+  'sin overrides se devuelve el MISMO objeto (memoización intacta)',
+  applyCatalogOverrides(bilbaoCatalog, {}) === bilbaoCatalog
+);
+
+// Apagar el estilo propio de Bilbao: desaparece del resuelto.
+const sinSomera = applyCatalogOverrides(bilbaoCatalog, { 'corte-somera': { active: false } });
+checkTrue(
+  'apagar el Corte Somera lo elimina del catálogo resuelto',
+  !sinSomera.haircuts.some((style) => style.id === 'corte-somera')
+);
+checkTrue(
+  'apagar un estilo no toca a los demás',
+  sinSomera.haircuts.length === bilbaoCatalog.haircuts.length - 1 &&
+    sinSomera.beards.length === bilbaoCatalog.beards.length
+);
+checkTrue(
+  'el catálogo generado NO se muta al aplicar overrides',
+  bilbaoCatalog.haircuts.some((style) => style.id === 'corte-somera')
+);
+
+// El precio corregido gana al del pack (Salamanca, pack clásica).
+const salamancaCatalog = resolveBrandCatalog(salamanca.config);
+const pompadourBase = salamancaCatalog.haircuts.find((style) => style.id === 'pompadour')!;
+const corregido = applyCatalogOverrides(salamancaCatalog, {
+  pompadour: { price: 25, duration: 50 },
+});
+const pompadourCorregido = corregido.haircuts.find((style) => style.id === 'pompadour')!;
+check('el precio corregido gana al del pack', pompadourCorregido.price, 25);
+check('la duración corregida gana a la del pack', pompadourCorregido.duration, 50);
+check('el resto del estilo queda igual', pompadourCorregido.name, pompadourBase.name);
+
+// También en combinados (el propio Look Pilar de Zaragoza).
+const zaragozaCatalog = resolveBrandCatalog(zaragoza.config);
+const pilarCorregido = applyCatalogOverrides(zaragozaCatalog, {
+  'look-pilar': { price: 30 },
+}).combined.find((style) => style.id === 'look-pilar')!;
+check('el precio corregido gana también en combinados', pilarCorregido.price, 30);
+
+// Restablecer = borrar los overrides guardados y volver a resolver el
+// catálogo generado sin ellos: queda intacto, ids y cifras.
+const restablecido = applyCatalogOverrides(resolveBrandCatalog(bilbao.config), {});
+check(
+  'restablecer deja las ids del catálogo generado',
+  catalogEntries(restablecido).map((entry) => entry.id),
+  bilbaoEntries.map((entry) => entry.id)
+);
+check(
+  'restablecer deja precios y duraciones del generado',
+  catalogEntries(restablecido).map((entry) => [entry.price, entry.duration]),
+  bilbaoEntries.map((entry) => [entry.price, entry.duration])
+);
+
+// ===========================================================================
+// Punto 1b — Los overrides en almacenamiento (clave, saneado, borrado)
+// ===========================================================================
+
+check('clave de overrides', catalogOverridesKey('bilbao'), 'barberia:bilbao:catalog-overrides');
+
+const store = memoryStorage();
+const misOverrides: CatalogOverrides = {
+  'corte-somera': { active: false },
+  pompadour: { price: 22.5, duration: 55 },
+};
+writeCatalogOverrides(store, 'bilbao', misOverrides);
+check('ida y vuelta por almacenamiento', readCatalogOverrides(store, 'bilbao'), misOverrides);
+
+writeCatalogOverrides(store, 'bilbao', {});
+check('restablecer borra la clave entera', store.has(catalogOverridesKey('bilbao')), false);
+check('tras restablecer no hay overrides', readCatalogOverrides(store, 'bilbao'), {});
+
+const dirtyStore = memoryStorage();
+dirtyStore.setItem(
+  catalogOverridesKey('bilbao'),
+  JSON.stringify({
+    'corte-somera': { price: -5, duration: 0, active: 'sí' },
+    'barba-del-nervion': { price: 12, duration: 25.6 },
+    'id con espacios': { price: 10 },
+  })
+);
+check(
+  'el saneado descarta precio negativo, duración imposible y active no booleano',
+  readCatalogOverrides(dirtyStore, 'bilbao'),
+  { 'barba-del-nervion': { price: 12, duration: 26 } }
+);
+
+// ===========================================================================
+// Punto 1a — Agenda del día: reservas demo deterministas + cola en vivo
+// ===========================================================================
+
+const dayA = demoBookingsForDay('bilbao', at(10, 0), bilbaoEntries);
+const dayB = demoBookingsForDay('bilbao', at(18, 30), bilbaoEntries);
+check('determinismo: misma semilla, mismas reservas', dayA, dayB);
+checkTrue('entre 4 y 6 reservas demo', dayA.length >= 4 && dayA.length <= 6, dayA.length);
+checkTrue(
+  'todas las reservas son de estilos del catálogo de la marca',
+  dayA.every((booking) => bilbaoEntries.some((entry) => entry.id === booking.styleId))
+);
+checkTrue(
+  'las reservas salen ordenadas por hora y sin repetir hora',
+  dayA.every((booking, i) => i === 0 || booking.minutes > dayA[i - 1].minutes)
+);
+checkTrue(
+  'los orígenes son espejo/espera/web',
+  dayA.every((booking) => ['espejo', 'espera', 'web'].includes(booking.origin))
+);
+const otroDia = demoBookingsForDay('bilbao', new Date(2026, 0, 16, 10, 0), bilbaoEntries);
+checkTrue('otro día, otra agenda', JSON.stringify(otroDia) !== JSON.stringify(dayA));
+
+// La cola real de este navegador, con la clave de la parte del cliente.
+const queueStore = memoryStorage();
+const now = at(12, 0);
+joinQueue(queueStore, 'bilbao', { id: 'q1', name: 'Ane', styleId: 'corte-somera', joinedAt: now.getTime() }, now);
+joinQueue(queueStore, 'bilbao', { id: 'q2', name: 'Jon', styleId: 'barba-del-nervion', joinedAt: now.getTime() }, now);
+const liveQueue = readQueue(queueStore, 'bilbao', now);
+check('la cola de ejemplo tiene 2 personas', liveQueue.length, 2);
+
+const agenda = buildDayAgenda({ slug: 'bilbao', now, queue: liveQueue, entries: bilbaoEntries });
+const queueItems = agenda.filter((item) => item.kind === 'cola');
+const bookingItems = agenda.filter((item) => item.kind === 'reserva');
+check('la agenda mezcla las 2 de la cola', queueItems.length, 2);
+check('la agenda mezcla las reservas demo', bookingItems.length, dayA.length);
+checkTrue(
+  'la agenda completa va en orden horario',
+  agenda.every((item, i) => i === 0 || item.minutes >= agenda[i - 1].minutes)
+);
+const expectedEta = estimateWait({ slug: 'bilbao', now, queue: liveQueue, entries: bilbaoEntries, position: 0 });
+check(
+  'la hora del primero de la cola es su hora estimada',
+  queueItems[0]?.minutes,
+  expectedEta.eta.getHours() * 60 + expectedEta.eta.getMinutes()
+);
+check('la cola conserva su estilo', queueItems[0]?.styleName, 'Corte Somera');
+checkTrue(
+  'las reservas llevan su origen y la cola no',
+  bookingItems.every((item) => item.origin !== undefined) &&
+    queueItems.every((item) => item.origin === undefined)
+);
+
+// Un estilo apagado por el barbero no recibe reservas demo.
+const sinSomeraEntries = catalogEntries(sinSomera);
+checkTrue(
+  'con el Corte Somera apagado, ninguna reserva demo lo trae',
+  demoBookingsForDay('bilbao', at(10, 0), sinSomeraEntries).every(
+    (booking) => booking.styleId !== 'corte-somera'
+  )
+);
+
+// ===========================================================================
+// Punto 1c — «Lo más probado»: contador y ranking
+// ===========================================================================
+
+check('clave del contador', tryonStatsKey('bilbao'), 'barberia:bilbao:tryons');
+const statsStore = memoryStorage();
+check('sin pruebas, contador vacío (nada inventado)', readTryOnCounts(statsStore, 'bilbao'), {});
+recordTryOn(statsStore, 'bilbao', 'corte-somera');
+recordTryOn(statsStore, 'bilbao', 'corte-somera');
+recordTryOn(statsStore, 'bilbao', 'beard-short');
+check('cada try-on suma una', readTryOnCounts(statsStore, 'bilbao'), {
+  'corte-somera': 2,
+  'beard-short': 1,
+});
+check('el ranking va de más a menos probado', rankTryOns(readTryOnCounts(statsStore, 'bilbao')), [
+  { styleId: 'corte-somera', count: 2 },
+  { styleId: 'beard-short', count: 1 },
+]);
+check('el total suma todas las pruebas', totalTryOns(readTryOnCounts(statsStore, 'bilbao')), 3);
+
+// ===========================================================================
+// Punto 2 — WhatsApp de reserva enriquecido
+// ===========================================================================
+
+const origin = 'https://barberia-seubast.vercel.app';
+check(
+  'enlace a la ficha con marca',
+  styleSheetUrl({ origin, brandSlug: 'salamanca', styleId: 'pompadour' }),
+  'https://barberia-seubast.vercel.app/b/salamanca/estilos/pompadour'
+);
+check(
+  'enlace a la ficha sin marca (ficha global)',
+  styleSheetUrl({ origin, brandSlug: null, styleId: 'pompadour' }),
+  'https://barberia-seubast.vercel.app/estilos/pompadour'
+);
+check('un combinado dinámico no tiene ficha', styleSheetUrl({ origin, brandSlug: 'bilbao', styleId: 'corte-somera+beard-short' }), null);
+check('la referencia del cliente no tiene ficha', styleSheetUrl({ origin, brandSlug: 'bilbao', styleId: 'custom-reference' }), null);
+check('formato de precio con decimales', formatEuroAmount(18.9), '18.90');
+check('formato de precio entero', formatEuroAmount(22), '22');
+
+const message = buildBookingWhatsappMessage({
+  shopName: 'SALAMANCA CLUB',
+  summary: 'Reserva SEUBAST: Corte de Pelo · Estilo: Pompadour / Tupé Clásico · Barbero: Marco',
+  styleName: pompadourBase.name,
+  stylePrice: pompadourBase.price,
+  styleDuration: pompadourBase.duration,
+  styleId: 'pompadour',
+  brandSlug: 'salamanca',
+  origin,
+});
+checkTrue('el mensaje saluda a la barbería de siempre', message.startsWith('Hola SALAMANCA CLUB 👋'));
+checkTrue('el mensaje conserva la ficha técnica', message.includes('Barbero: Marco'));
+checkTrue('el mensaje añade el estilo', message.includes(`Estilo: ${pompadourBase.name}`));
+checkTrue('el mensaje añade el precio', message.includes(`Precio: ${formatEuroAmount(pompadourBase.price)} €`));
+checkTrue('el mensaje añade la duración', message.includes(`Duración: ${pompadourBase.duration} min`));
+checkTrue(
+  'el mensaje añade el enlace absoluto a la ficha',
+  message.includes('Ficha del estilo: https://barberia-seubast.vercel.app/b/salamanca/estilos/pompadour')
+);
+
+const plainMessage = buildBookingWhatsappMessage({
+  shopName: 'SALAMANCA CLUB',
+  summary: 'Reserva sin estilo',
+  origin,
+});
+checkTrue('sin estilo no se inventa ningún enlace', !plainMessage.includes('Ficha del estilo'));
+checkTrue('sin estilo no se inventa ningún precio', !plainMessage.includes('Precio:'));
+
+// ===========================================================================
+// Punto 5 — Recordatorio de mantenimiento
+// ===========================================================================
+
+check('cadencia «Cada 15–20 días» → día mayor', parseMaintenanceDays('Cada 15–20 días'), 20);
+check('cadencia «Cada 21 días»', parseMaintenanceDays('Cada 21 días'), 21);
+check('sin texto no hay cadencia', parseMaintenanceDays(''), null);
+check('texto sin números no hay cadencia', parseMaintenanceDays('Cuando se vea largo'), null);
+check('sin dato no hay cadencia', parseMaintenanceDays(undefined), null);
+
+const bookingDay = new Date(2026, 0, 15);
+check(
+  'la fecha de vuelta es la de la cita + la cadencia',
+  maintenanceReturnDate(bookingDay, 20).getTime(),
+  new Date(2026, 1, 4).getTime()
+);
+
+const styleWithRecipe = salamancaCatalog.haircuts[0];
+const reminder = buildMaintenanceReminder(styleWithRecipe, bookingDay);
+const expectedDays = parseMaintenanceDays(styleWithRecipe.barberRecipe.maintenanceDays)!;
+const expectedDate = maintenanceReturnDate(bookingDay, expectedDays);
+checkTrue('el recordatorio empieza como debe', reminder?.startsWith('Te tocaría volver sobre el ') ?? false, reminder);
+checkTrue(
+  'el recordatorio cae en la fecha calculada',
+  reminder?.includes(`${expectedDate.getDate()} de`) ?? false,
+  reminder
+);
+const combinedStyle = salamancaCatalog.combined[0] as unknown as { barberRecipe?: unknown };
+checkTrue('los combinados no traen receta en los datos', combinedStyle.barberRecipe === undefined);
+check('sin receta no hay recordatorio', buildMaintenanceReminder(combinedStyle as never, bookingDay), null);
+check('sin fecha de cita no hay recordatorio', buildMaintenanceReminder(styleWithRecipe, null), null);
+
+// ===========================================================================
+// Cableado (lectura de fuentes)
+// ===========================================================================
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const source = (relative: string) => readFileSync(join(repoRoot, relative), 'utf8');
+
+const appSource = source('src/App.tsx');
+checkTrue(
+  'App carga el panel PEREZOSO (chunk propio)',
+  appSource.includes("import('./components/BarberPanel')")
+);
+checkTrue('App resuelve la ruta /b/<slug>/panel', appSource.includes('brandPanelMatch'));
+checkTrue(
+  'el panel NO está en el sitemap (no es página pública)',
+  !source('scripts/sitemap-data.ts').includes('panel')
+);
+
+const panelSource = source('src/components/BarberPanel.tsx');
+checkTrue('el panel lee la cola de la clave compartida', panelSource.includes('readQueue'));
+checkTrue('el panel valida con overrides', panelSource.includes('readCatalogOverrides'));
+checkTrue('el panel enseña «lo más probado» real', panelSource.includes('readTryOnCounts'));
+checkTrue('el panel habla llano: «No lo ofrezco»', panelSource.includes('No lo ofrezco'));
+checkTrue('el panel habla llano: «Restablecer catálogo»', panelSource.includes('Restablecer catálogo'));
+
+const stylistSource = source('src/components/AIStylist.tsx');
+checkTrue('el espejo aplica los overrides del barbero', stylistSource.includes('applyCatalogOverrides'));
+checkTrue('el espejo lee los overrides una vez (hook)', stylistSource.includes('useCatalogOverrides'));
+checkTrue(
+  'el espejo suma el try-on una vez por generación',
+  stylistSource.includes('countedTryOnKeysRef') && stylistSource.includes('recordTryOn(')
+);
+
+const modalSource = source('src/components/BookingModal.tsx');
+checkTrue('la reserva aplica los overrides del barbero', modalSource.includes('applyCatalogOverrides'));
+checkTrue('la reserva construye el WhatsApp enriquecido', modalSource.includes('buildBookingWhatsappMessage'));
+checkTrue('la reserva calcula el recordatorio', modalSource.includes('buildMaintenanceReminder'));
+
+const readySource = source('src/components/booking/FreshaReadyStep.tsx');
+checkTrue(
+  'el paso final envía el mensaje enriquecido al WhatsApp de la marca',
+  readySource.includes('buildWhatsappDirectUrl(shopWhatsapp, whatsappMessage)')
+);
+checkTrue('el paso final enseña el recordatorio', readySource.includes('maintenanceReminder'));
+
+checkTrue(
+  'la banda de espera aplica los overrides del barbero',
+  source('src/components/WaitQueueBand.tsx').includes('applyCatalogOverrides')
+);
+
+console.log(failures === 0 ? '\nTODO CORRECTO' : `\n${failures} FALLOS`);
+process.exit(failures === 0 ? 0 : 1);

@@ -3,6 +3,8 @@ import { Clock, LogOut, UserPlus, Users } from 'lucide-react';
 import { useBrandStore } from '../lib/brandStore';
 import { findBrandSlugForConfig } from '../lib/brands';
 import { resolveBrandCatalog } from '../lib/catalog';
+import { applyCatalogOverrides } from '../lib/catalogOverrides';
+import { useCatalogOverrides } from '../lib/useCatalogOverrides';
 import { STYLE_CATEGORY_LABELS, catalogEntries } from '../lib/stylePages';
 import {
   estimateWait,
@@ -28,9 +30,15 @@ export function WaitQueueBand() {
   const brand = useBrandStore();
   const slug = brand.brandSlug ?? findBrandSlugForConfig(brand);
 
+  // Validación del barbero (Fase 9, punto 1b): la cola solo ofrece los
+  // estilos activos de la barbería y calcula la espera con las
+  // duraciones corregidas en su panel. El hook lee localStorage una
+  // vez por marca; las entradas solo se recalculan si cambia el
+  // catálogo de la marca o los overrides.
+  const catalogOverrides = useCatalogOverrides(slug);
   const entries = useMemo(
-    () => catalogEntries(resolveBrandCatalog(brand)),
-    [brand.catalog]
+    () => catalogEntries(applyCatalogOverrides(resolveBrandCatalog(brand), catalogOverrides)),
+    [brand.catalog, catalogOverrides]
   );
 
   const storage: KeyValueStorage | null = useMemo(() => {

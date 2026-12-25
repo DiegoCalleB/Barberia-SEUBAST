@@ -38,6 +38,12 @@ const BrandStylesIndexPage = React.lazy(() =>
 const BrandStyleDetailPage = React.lazy(() =>
   import('./components/StylePages').then((m) => ({ default: m.BrandStyleDetailPage }))
 );
+// Panel del barbero (Fase 9, punto 1): chunk propio y perezoso, como
+// las páginas de estilos — abrir la home o el espejo NO descarga el
+// panel; solo se descarga al visitar /b/<slug>/panel.
+const BarberPanel = React.lazy(() =>
+  import('./components/BarberPanel').then((m) => ({ default: m.BarberPanel }))
+);
 
 // Respaldo discreto mientras llega el chunk de la vista embed: fondo de
 // la app y un spinner, sin textos.
@@ -117,6 +123,18 @@ export default function App() {
   // de la portada, y no dependen del store de marca: cada página lee su
   // preset del registro.
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  // Panel del barbero: ruta SPA de trabajo (sin prerender y fuera del
+  // sitemap, que solo lista páginas públicas de estilos).
+  const brandPanelMatch = pathname.match(/^\/b\/([^/]+)\/panel\/?$/);
+  if (brandPanelMatch) {
+    return (
+      <ErrorBoundary>
+        <React.Suspense fallback={<ChunkLoading />}>
+          <BarberPanel slug={decodeURIComponent(brandPanelMatch[1])} />
+        </React.Suspense>
+      </ErrorBoundary>
+    );
+  }
   const brandStyleDetailMatch = pathname.match(/^\/b\/([^/]+)\/estilos\/([^/]+)\/?$/);
   const brandStylesIndexMatch = pathname.match(/^\/b\/([^/]+)\/estilos\/?$/);
   const styleDetailMatch = pathname.match(/^\/estilos\/([^/]+)\/?$/);

@@ -24,6 +24,10 @@ import { shareComparisonCard } from '../lib/shareCard';
 import { signInWithGoogle, createSavedLook } from '../lib/savedLooks';
 import { useBrandStore } from '../lib/brandStore';
 import { resolveBrandCatalog } from '../lib/catalog';
+import { applyCatalogOverrides } from '../lib/catalogOverrides';
+import { useCatalogOverrides } from '../lib/useCatalogOverrides';
+import { findBrandSlugForConfig } from '../lib/brands';
+import { recordTryOn } from '../lib/tryonStats';
 import { catalogEntries, resolveStyleDeepLink } from '../lib/stylePages';
 import type { InstantDemoPresetId, B2BTabId } from './B2BDemoModal';
 import { MirrorViewport } from './stylist/MirrorViewport';
@@ -51,13 +55,21 @@ export function AIStylist({
   instantDemoRequest?: { id: InstantDemoPresetId; nonce: number } | null;
 }) {
   const brand = useBrandStore();
+  // Validación del barbero (Fase 9, punto 1b): los overrides viven en
+  // localStorage y el hook los lee UNA vez por marca (referencia
+  // estable); el catálogo solo se recalcula cuando cambia el catálogo
+  // de la marca o esos overrides, nunca por render.
+  const brandSlug = brand.brandSlug ?? findBrandSlugForConfig(brand);
+  const catalogOverrides = useCatalogOverrides(brandSlug);
   // Catálogo de la marca activa (Fase 8): a partir de aquí, HAIRCUT_STYLES
   // y BEARD_STYLES en este componente son las listas YA filtradas por el
-  // catálogo de la barbería (con sus estilos propios fusionados). Sin
-  // catálogo definido en la marca, son la biblioteca completa de siempre.
+  // catálogo de la barbería (con sus estilos propios fusionados) y con la
+  // validación del barbero aplicada (un estilo apagado no se ofrece y el
+  // precio/duración corregidos son los que se ven). Sin catálogo definido
+  // en la marca, son la biblioteca completa de siempre.
   const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES } = useMemo(
-    () => resolveBrandCatalog(brand),
-    [brand.catalog]
+    () => applyCatalogOverrides(resolveBrandCatalog(brand), catalogOverrides),
+    [brand.catalog, catalogOverrides]
   );
   const [category, setCategory] = useState<'hair' | 'beard' | 'both'>('both');
   const [image, setImage] = useState<string | null>(null);
@@ -100,6 +112,12 @@ export function AIStylist({
   //   intermedio pelo→barba.
   const photoEpochRef = useRef<number>(0);
   const tryOnSeqRef = useRef<number>(0);
+  // «Lo más probado» (Fase 9, punto 1c): claves de generación ya
+  // contadas en esta sesión. La deduplicación de la PR #7 hace que
+  // varias llamadas a handleTryOn puedan esperar a la MISMA promesa;
+  // sin este guardado, una sola generación sumaría varias veces en el
+  // contador del barbero. Una generación (su clave) cuenta una vez.
+  const countedTryOnKeysRef = useRef<Set<string>>(new Set());
   const lookSlotKeysRef = useRef<Record<string, string>>({});
   const autoTryOnTimerRef = useRef<number | null>(null);
 
@@ -1076,6 +1094,21 @@ export function AIStylist({
       // La foto cambió o se reinició el flujo mientras se generaba:
       // el resultado queda en la caché, pero no se muestra.
       if (photoEpochRef.current !== epochAtStart) return;
+
+      // Punto exacto de éxito del try-on: la generación terminó y su
+      // resultado se va a guardar y enseñar. Aquí suma «lo más
+      // probado» del panel del barbero — una vez por generación (la
+      // clave ya contada no vuelve a sumar, aunque la promesa fuera
+      // compartida por la deduplicación) y solo con slug de marca: sin
+      // barbería identificada no hay contador al que sumar.
+      if (brandSlug && !countedTryOnKeysRef.current.has(tryOnKey)) {
+        countedTryOnKeysRef.current.add(tryOnKey);
+        try {
+          recordTryOn(window.localStorage, brandSlug, finalStyleId);
+        } catch {
+          // Sin almacenamiento, el espejo sigue; el contador es un extra.
+        }
+      }
 
       if (targetPerspective === 'side') {
         setGeneratedLooksSide(prev => ({ ...prev, [finalStyleId]: result }));

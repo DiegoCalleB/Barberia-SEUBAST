@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Check, Copy, ExternalLink, Loader2, MessageCircle } from 'lucide-react';
+import { CalendarClock, Check, Copy, ExternalLink, Loader2, MessageCircle } from 'lucide-react';
 import { buildWhatsappDirectUrl } from '../../lib/brandStore';
 
 // Paso final de la reserva: pase para Fresha con el resumen y el
@@ -17,6 +17,13 @@ export interface FreshaReadyStepProps {
   handleCopySummary: () => Promise<void>;
   shopName: string;
   shopWhatsapp: string;
+  // Fase 9, punto 2: el mensaje de WhatsApp ya construido por
+  // BookingModal (ficha + estilo, precio, duración y enlace a la
+  // ficha del estilo). El número sigue siendo el de la marca.
+  whatsappMessage: string;
+  // Fase 9, punto 5: «Te tocaría volver sobre el…» o null si el
+  // estilo no trae cadencia de mantenimiento en sus datos.
+  maintenanceReminder: string | null;
 }
 
 export function FreshaReadyStep(props: FreshaReadyStepProps) {
@@ -27,7 +34,9 @@ export function FreshaReadyStep(props: FreshaReadyStepProps) {
     copiedNote,
     handleCopySummary,
     shopName,
-    shopWhatsapp
+    shopWhatsapp,
+    whatsappMessage,
+    maintenanceReminder
   } = props;
 
   return (
@@ -83,13 +92,19 @@ export function FreshaReadyStep(props: FreshaReadyStepProps) {
             </p>
           </div>
 
+          {/* Recordatorio de mantenimiento (Fase 9, punto 5): solo si
+              el estilo trae su cadencia en la receta. */}
+          {maintenanceReminder && (
+            <p className="flex items-center justify-center gap-2 text-center font-body text-sm text-on-surface">
+              <CalendarClock size={16} className="text-primary shrink-0" />
+              <span>{maintenanceReminder}</span>
+            </p>
+          )}
+
           {/* Primary Actions: Fresha + Direct WhatsApp to Barbershop */}
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <a
-              href={buildWhatsappDirectUrl(
-                shopWhatsapp,
-                `Hola ${shopName || 'SEUBAST'} 👋\nQuiero confirmar mi cita con esta Ficha Técnica:\n\n${freshaPayload?.bookingSummary || ''}`
-              )}
+              href={buildWhatsappDirectUrl(shopWhatsapp, whatsappMessage)}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full sm:w-auto flex-1 bg-surface-container-high hover:bg-primary/15 text-primary border border-primary/50 py-4 px-6 rounded-xl font-label uppercase text-xs tracking-wider font-bold transition-all shadow-lg flex items-center justify-center gap-2 text-center"

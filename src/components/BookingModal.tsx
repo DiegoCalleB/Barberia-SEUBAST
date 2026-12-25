@@ -3,8 +3,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, ChevronLeft, Settings, ExternalLink } from 'lucide-react';
 import { SERVICES, BARBER_EXTRAS } from '../constants';
 import { useBrandStore } from '../lib/brandStore';
+import { findBrandSlugForConfig } from '../lib/brands';
 import { resolveBrandCatalog } from '../lib/catalog';
+import { applyCatalogOverrides } from '../lib/catalogOverrides';
+import { useCatalogOverrides } from '../lib/useCatalogOverrides';
 import { resolveInitialBookingStyle } from '../lib/bookingStyle';
+import { buildBookingWhatsappMessage } from '../lib/bookingMessage';
+import { buildMaintenanceReminder } from '../lib/maintenance';
 import { BARBERS } from './booking/barbers';
 import { ServiceStep } from './booking/ServiceStep';
 import { StyleStep } from './booking/StyleStep';
@@ -31,13 +36,23 @@ const FRESHA_STORAGE_KEY = 'seubast_fresha_booking_url';
 const DEFAULT_FRESHA_URL = 'https://www.fresha.com/es';
 
 export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds = [], initialBarberId }: BookingModalProps) {
-  const { shopName, shopWhatsapp, catalog } = useBrandStore();
+  const brand = useBrandStore();
+  const { shopName, shopWhatsapp, catalog } = brand;
+  const brandSlug = brand.brandSlug ?? findBrandSlugForConfig(brand);
+  // Validación del barbero (Fase 9, punto 1b): el hook lee los
+  // overrides de localStorage una vez por marca y el catálogo se
+  // memoiza sobre ellos — un estilo apagado no se puede reservar y el
+  // precio/duración que se reserva es el corregido por la barbería.
+  const catalogOverrides = useCatalogOverrides(brandSlug);
   // Catálogo de la marca activa (Fase 8): en este componente, HAIRCUT_STYLES,
   // BEARD_STYLES y COMBINED_STYLES son las listas ya filtradas por el
   // catálogo de la barbería (con sus estilos propios). Sin catálogo en la
   // marca, son la biblioteca completa de siempre. Así, un estilo que la
   // barbería no ofrece no se puede reservar desde su enlace.
-  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES } = resolveBrandCatalog({ catalog });
+  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES } = useMemo(
+    () => applyCatalogOverrides(resolveBrandCatalog({ catalog }), catalogOverrides),
+    [catalog, catalogOverrides]
+  );
   const [step, setStep] = useState<Step>('select-service');
   const [tab, setTab] = useState<'services' | 'subscriptions'>('services');
   const [styleCategory, setStyleCategory] = useState<'hair' | 'beard' | 'combined'>('hair');
@@ -319,6 +334,29 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
     }
   };
 
+  // Fase 9, punto 2: el mensaje de WhatsApp lleva la ficha técnica de
+  // siempre MÁS el estilo elegido con su precio, su duración y el
+  // enlace a su ficha — el precio y la duración salen del catálogo ya
+  // validado por la barbería (los overrides mandan). El número y el
+  // flujo no cambian. Función pura en lib/bookingMessage.ts.
+  const whatsappMessage = freshaPayload
+    ? buildBookingWhatsappMessage({
+        shopName,
+        summary: freshaPayload.bookingSummary,
+        styleName: selectedStyle?.name,
+        stylePrice: selectedStyle?.price,
+        styleDuration: selectedStyle?.duration,
+        styleId: selectedStyle?.id,
+        brandSlug,
+        origin: typeof window !== 'undefined' ? window.location.origin : '',
+      })
+    : '';
+
+  // Fase 9, punto 5: «Te tocaría volver sobre el…» si el estilo trae
+  // su cadencia de mantenimiento en la receta; si no, null y la
+  // confirmación no enseña nada.
+  const maintenanceReminder = buildMaintenanceReminder(selectedStyle, selectedDate);
+
   const getProgressDots = () => {
     const currentIndex = stepsFlow.indexOf(step);
     const totalSteps = stepsFlow.length;
@@ -494,6 +532,8 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
                   handleCopySummary={handleCopySummary}
                   shopName={shopName}
                   shopWhatsapp={shopWhatsapp}
+                  whatsappMessage={whatsappMessage}
+                  maintenanceReminder={maintenanceReminder}
                 />
               )}
             </AnimatePresence>
