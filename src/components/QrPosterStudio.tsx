@@ -18,6 +18,15 @@ import { useBrandStore, buildBrandedAppUrl } from '../lib/brandStore';
 type PosterPlacement = 'waiting' | 'mirror' | 'window';
 type PosterTheme = 'obsidian' | 'paper';
 
+// Valor del parámetro ?origen= de la URL codificada en el QR según dónde
+// cuelga el cartel, para poder medir qué ubicación trae clientes. La app
+// lo captura al hidratar la marca (brandOrigen en brandStore).
+const PLACEMENT_ORIGEN: Record<PosterPlacement, string> = {
+  waiting: 'espera',
+  mirror: 'espejo',
+  window: 'escaparate'
+};
+
 const PLACEMENT_PRESETS: Record<
   PosterPlacement,
   {
@@ -63,21 +72,26 @@ export function QrPosterStudio() {
 
   const autoBrandedUrl = useMemo(
     () =>
-      buildBrandedAppUrl({
-        shopName: brand.shopName,
-        shopSubtitle: brand.shopSubtitle,
-        shopDistrict: brand.shopDistrict,
-        shopAddress: brand.shopAddress,
-        shopWhatsapp: brand.shopWhatsapp,
-        shopLogoUrl: brand.shopLogoUrl
-      }),
+      buildBrandedAppUrl(
+        {
+          shopName: brand.shopName,
+          shopSubtitle: brand.shopSubtitle,
+          shopDistrict: brand.shopDistrict,
+          shopAddress: brand.shopAddress,
+          shopWhatsapp: brand.shopWhatsapp,
+          shopLogoUrl: brand.shopLogoUrl
+        },
+        undefined,
+        { origen: PLACEMENT_ORIGEN[placement] }
+      ),
     [
       brand.shopName,
       brand.shopSubtitle,
       brand.shopDistrict,
       brand.shopAddress,
       brand.shopWhatsapp,
-      brand.shopLogoUrl
+      brand.shopLogoUrl,
+      placement
     ]
   );
 
@@ -452,7 +466,7 @@ export function QrPosterStudio() {
               className="w-full bg-surface border border-outline-variant/25 rounded-xl px-3.5 py-2 text-[11px] font-mono text-on-surface-variant focus:text-on-surface focus:border-primary outline-none"
             />
             <span className="text-[10px] text-on-surface-variant block leading-snug">
-              Déjalo vacío para usar el enlace automático con la marca blanca de {brand.shopName || 'SEUBAST'}.
+              Déjalo vacío para usar el enlace automático con la marca blanca de {brand.shopName || 'SEUBAST'}: ruta canónica de la barbería con el origen de la ubicación elegida (?origen=…), para medir qué cartel trae clientes.
             </span>
           </div>
 

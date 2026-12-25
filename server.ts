@@ -635,6 +635,13 @@ Output ONLY the edited photograph of the person in the first image.`;
     }
   });
 
+  // Cualquier /api/* no definido es un 404 JSON, nunca el index de la SPA:
+  // si el fallback sirviera HTML para rutas de API, los errores de API
+  // quedarían enmascarados como si fueran páginas.
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Ruta de API no encontrada.' });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
