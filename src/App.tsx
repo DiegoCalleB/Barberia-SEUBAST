@@ -5,7 +5,7 @@ import { AIStylist } from './components/AIStylist';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { InstantDemoPresetId, B2BTabId } from './components/B2BDemoModal';
-import { hydrateBrandFromUrl } from './lib/brandStore';
+import { hydrateBrandFromUrl, useBrandStore } from './lib/brandStore';
 
 // Code-splitting: lo que no se ve en el primer pintado no viaja en el
 // chunk inicial. La carta de precios (plegada por defecto), los modales
@@ -23,6 +23,20 @@ const B2BDemoModal = React.lazy(() =>
 const EmbedStylist = React.lazy(() =>
   import('./components/EmbedStylist').then((m) => ({ default: m.EmbedStylist }))
 );
+// Páginas públicas de estilos (índices y fichas, global y por marca):
+// otro chunk, solo se descarga al visitar esas rutas.
+const StylesIndexPage = React.lazy(() =>
+  import('./components/StylePages').then((m) => ({ default: m.StylesIndexPage }))
+);
+const StyleDetailPage = React.lazy(() =>
+  import('./components/StylePages').then((m) => ({ default: m.StyleDetailPage }))
+);
+const BrandStylesIndexPage = React.lazy(() =>
+  import('./components/StylePages').then((m) => ({ default: m.BrandStylesIndexPage }))
+);
+const BrandStyleDetailPage = React.lazy(() =>
+  import('./components/StylePages').then((m) => ({ default: m.BrandStyleDetailPage }))
+);
 
 // Respaldo discreto mientras llega el chunk de la vista embed: fondo de
 // la app y un spinner, sin textos.
@@ -39,6 +53,7 @@ export default function App() {
   const [isB2BModalOpen, setIsB2BModalOpen] = React.useState(false);
   const [b2bInitialTab, setB2bInitialTab] = React.useState<B2BTabId>('branding');
   const [showPriceMenu, setShowPriceMenu] = React.useState(false);
+  const brandSlug = useBrandStore((s) => s.brandSlug);
   const [instantDemoRequest, setInstantDemoRequest] = React.useState<{ id: InstantDemoPresetId; nonce: number } | null>(null);
   const [preSelectedStyleId, setPreSelectedStyleId] = React.useState<string | null>(null);
   const [preSelectedExtraIds, setPreSelectedExtraIds] = React.useState<string[]>([]);
@@ -95,6 +110,37 @@ export default function App() {
     );
   }
 
+  // Páginas públicas de estilos: rutas reales enlazadas y con sitemap.
+  // /estilos y /estilos/:styleId (global), /b/:slug/estilos y
+  // /b/:slug/estilos/:styleId (por barbería). Se resuelven aquí, antes
+  // de la portada, y no dependen del store de marca: cada página lee su
+  // preset del registro.
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const brandStyleDetailMatch = pathname.match(/^\/b\/([^/]+)\/estilos\/([^/]+)\/?$/);
+  const brandStylesIndexMatch = pathname.match(/^\/b\/([^/]+)\/estilos\/?$/);
+  const styleDetailMatch = pathname.match(/^\/estilos\/([^/]+)\/?$/);
+  const isStylesIndex = pathname === '/estilos' || pathname === '/estilos/';
+  if (brandStyleDetailMatch || brandStylesIndexMatch || styleDetailMatch || isStylesIndex) {
+    return (
+      <ErrorBoundary>
+        <React.Suspense fallback={<ChunkLoading />}>
+          {brandStyleDetailMatch ? (
+            <BrandStyleDetailPage
+              slug={decodeURIComponent(brandStyleDetailMatch[1])}
+              styleId={decodeURIComponent(brandStyleDetailMatch[2])}
+            />
+          ) : brandStylesIndexMatch ? (
+            <BrandStylesIndexPage slug={decodeURIComponent(brandStylesIndexMatch[1])} />
+          ) : styleDetailMatch ? (
+            <StyleDetailPage styleId={decodeURIComponent(styleDetailMatch[1])} />
+          ) : (
+            <StylesIndexPage />
+          )}
+        </React.Suspense>
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-background flex flex-col" onClick={handleOpenBooking}>
@@ -109,7 +155,13 @@ export default function App() {
 
           {/* Optional collapsible Services & Prices drawer (closed by default for zero clutter) */}
           <div className="bg-surface border-t border-outline-variant/15 py-4 px-4 sm:px-6">
-            <div className="max-w-7xl mx-auto flex justify-center">
+            <div className="max-w-7xl mx-auto flex flex-col items-center justify-center gap-1">
+              <a
+                href={brandSlug ? `/b/${brandSlug}/estilos` : '/estilos'}
+                className="text-xs font-label uppercase tracking-widest text-primary hover:underline transition-colors py-2 px-4"
+              >
+                Ver todos los estilos
+              </a>
               <button
                 onClick={() => setShowPriceMenu(!showPriceMenu)}
                 className="text-xs font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors flex items-center gap-2 py-2 px-4 rounded-lg"

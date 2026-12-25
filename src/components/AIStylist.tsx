@@ -54,6 +54,7 @@ import type { TryOnKeyParams } from '../lib/tryonCache';
 import { useAuth } from '../lib/useAuth';
 import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
 import { resolveBrandCatalog } from '../lib/catalog';
+import { catalogEntries, resolveStyleDeepLink, brandStylePath, stylePath } from '../lib/stylePages';
 import type { InstantDemoPresetId, B2BTabId } from './B2BDemoModal';
 import { db, OperationType, handleFirestoreError, auth } from '../lib/firebase';
 import { collection, addDoc, getDocs, query, where, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
@@ -93,7 +94,7 @@ export function AIStylist({
   // y BEARD_STYLES en este componente son las listas YA filtradas por el
   // catálogo de la barbería (con sus estilos propios fusionados). Sin
   // catálogo definido en la marca, son la biblioteca completa de siempre.
-  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES } = useMemo(
+  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES } = useMemo(
     () => resolveBrandCatalog(brand),
     [brand.catalog]
   );
@@ -224,6 +225,32 @@ export function AIStylist({
       setSelectedBeardId(BEARD_STYLES[0].id);
     }
   }, [HAIRCUT_STYLES, BEARD_STYLES, selectedHairId, selectedBeardId]);
+
+  // Deep link ?estilo=<id> (llega desde las fichas públicas de estilos):
+  // si el estilo está en el catálogo de esta marca, queda preseleccionado
+  // al montar; un combinado preselecciona su pelo y su barba. Si el
+  // estilo no está en este catálogo o no viene el parámetro, el flujo es
+  // el de siempre. Se reintenta cuando cambia el catálogo porque la
+  // hidratación de la marca desde la URL puede llegar un instante
+  // después del primer render; una vez aplicado, no se repite.
+  const deepLinkAppliedRef = useRef(false);
+  useEffect(() => {
+    if (deepLinkAppliedRef.current) return;
+    const styleId = new URLSearchParams(window.location.search).get('estilo');
+    if (!styleId) {
+      deepLinkAppliedRef.current = true;
+      return;
+    }
+    const selection = resolveStyleDeepLink(
+      catalogEntries({ haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES }),
+      styleId
+    );
+    if (!selection) return;
+    if (selection.hairId) setSelectedHairId(selection.hairId);
+    if (selection.beardId) setSelectedBeardId(selection.beardId);
+    setCategory(selection.category);
+    deepLinkAppliedRef.current = true;
+  }, [HAIRCUT_STYLES, BEARD_STYLES, COMBINED_STYLES]);
 
   // Auth & Saved Looks States
   const { user } = useAuth();
@@ -2188,14 +2215,14 @@ export function AIStylist({
                                 const isSelected = selectedHairId === style.id;
                                 const isFullBodyShot = style.id === 'flow';
                                 return (
+                                  <div key={style.id} className="relative">
                                   <button
-                                    key={style.id}
                                     onClick={() => {
                                       setSelectedHairId(style.id);
                                       setUseCustomReference(false);
                                       scheduleAutoTryOn(category === 'both' ? `${style.id}+${selectedBeardId}` : style.id);
                                     }}
-                                    className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
+                                    className={`group relative w-full h-full rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
                                       isSelected
                                         ? 'border-primary ring-2 ring-primary/40 shadow-md'
                                         : 'border-outline-variant/25 hover:border-primary/50 opacity-90 hover:opacity-100'
@@ -2225,6 +2252,13 @@ export function AIStylist({
                                       </span>
                                     </div>
                                   </button>
+                                  <a
+                                    href={brand.brandSlug ? brandStylePath(brand.brandSlug, style.id) : stylePath(style.id)}
+                                    className="absolute top-1.5 right-1.5 z-10 bg-black/55 text-white backdrop-blur-sm text-[9px] font-label uppercase tracking-wider font-bold px-2 py-1 rounded-full hover:bg-primary transition-colors"
+                                  >
+                                    Ver ficha
+                                  </a>
+                                  </div>
                                 );
                               })}
                             </div>
@@ -2240,14 +2274,14 @@ export function AIStylist({
                               {visibleBeards.map((style) => {
                                 const isSelected = selectedBeardId === style.id;
                                 return (
+                                  <div key={style.id} className="relative">
                                   <button
-                                    key={style.id}
                                     onClick={() => {
                                       setSelectedBeardId(style.id);
                                       setUseCustomReference(false);
                                       scheduleAutoTryOn(category === 'both' ? `${selectedHairId}+${style.id}` : style.id);
                                     }}
-                                    className={`group relative rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
+                                    className={`group relative w-full h-full rounded-xl overflow-hidden border text-left transition-all flex flex-col bg-surface ${
                                       isSelected
                                         ? 'border-primary ring-2 ring-primary/40 shadow-md'
                                         : 'border-outline-variant/25 hover:border-primary/50 opacity-90 hover:opacity-100'
@@ -2275,6 +2309,13 @@ export function AIStylist({
                                       </span>
                                     </div>
                                   </button>
+                                  <a
+                                    href={brand.brandSlug ? brandStylePath(brand.brandSlug, style.id) : stylePath(style.id)}
+                                    className="absolute top-1.5 right-1.5 z-10 bg-black/55 text-white backdrop-blur-sm text-[9px] font-label uppercase tracking-wider font-bold px-2 py-1 rounded-full hover:bg-primary transition-colors"
+                                  >
+                                    Ver ficha
+                                  </a>
+                                  </div>
                                 );
                               })}
                             </div>
