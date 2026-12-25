@@ -1,4 +1,5 @@
-// Prerender de las páginas públicas de estilos (postbuild).
+// Prerender de las páginas públicas (postbuild): las de estilos, las
+// homes de marca y la landing comercial para barberías.
 //
 // La app es una SPA: las rutas /estilos, /estilos/:styleId,
 // /b/:slug/estilos y /b/:slug/estilos/:styleId renderizaban solo en
@@ -41,6 +42,21 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrandPresetBySlug } from '../src/lib/brands';
 import { resolveBrandCatalog } from '../src/lib/catalog';
+import {
+  FOR_BARBERSHOPS_COMPAT_HEADING,
+  FOR_BARBERSHOPS_COMPAT_TEXT,
+  FOR_BARBERSHOPS_CTA_PRIMARY,
+  FOR_BARBERSHOPS_CTA_SECONDARY,
+  FOR_BARBERSHOPS_DEMO_HREF,
+  FOR_BARBERSHOPS_DESCRIPTION,
+  FOR_BARBERSHOPS_FAQ,
+  FOR_BARBERSHOPS_HEADLINE,
+  FOR_BARBERSHOPS_INCLUDES,
+  FOR_BARBERSHOPS_PATH,
+  FOR_BARBERSHOPS_STEPS,
+  FOR_BARBERSHOPS_SUBTITLE,
+  FOR_BARBERSHOPS_TITLE,
+} from '../src/lib/forBarbershops';
 import {
   CatalogStyleEntry,
   StyleCategory,
@@ -368,6 +384,75 @@ function collectBrandSlugs() {
 }
 
 // ---------------------------------------------------------------------------
+// Landing comercial para barberías (espejo de ForBarbershopsPage.tsx;
+// los textos salen de src/lib/forBarbershops.ts, única fuente)
+// ---------------------------------------------------------------------------
+
+function iconSvg(paths: string, size = 18): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary shrink-0 mt-0.5">${paths}</svg>`;
+}
+
+const sparklesSvg = iconSvg(
+  `<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>`
+);
+const linkSvg = iconSvg(`<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>`);
+const qrSvg = iconSvg(
+  `<rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/>`
+);
+const clockIncludeSvg = iconSvg(`<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`);
+const dashboardSvg = iconSvg(
+  `<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>`
+);
+const calendarCheckSvg = iconSvg(
+  `<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>`
+);
+const calendarCheckBigSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary mx-auto mb-4"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>`;
+const instagramSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary"><rect width="20" height="20" x="2" y="2" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/></svg>`;
+
+const INCLUDE_ICONS_SVG = [sparklesSvg, linkSvg, qrSvg, clockIncludeSvg, dashboardSvg, calendarCheckSvg];
+
+function landingCtas(): string {
+  // En el HTML estático el CTA principal es un enlace a «Cómo
+  // funciona»: al montar la SPA se convierte en el botón real que
+  // abre el modal B2B (ForBarbershopsPage.tsx).
+  return `<div class="flex flex-wrap items-center justify-center gap-3"><a href="#como-funciona" class="inline-flex items-center gap-2 bg-primary text-on-primary px-6 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-colors shadow-lg">${esc(FOR_BARBERSHOPS_CTA_PRIMARY)} ${arrowRightSvg}</a><a href="${esc(FOR_BARBERSHOPS_DEMO_HREF)}" class="inline-flex items-center gap-2 border border-outline-variant/40 text-on-surface px-6 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:border-primary hover:text-primary transition-colors">${esc(FOR_BARBERSHOPS_CTA_SECONDARY)}</a></div>`;
+}
+
+function forBarbershopsView(): string {
+  const steps = FOR_BARBERSHOPS_STEPS.map(
+    (step, i) =>
+      `<div class="bg-surface rounded-2xl border border-outline-variant/15 p-6 md:p-8"><span class="serif-display text-4xl font-bold text-primary block mb-4">${i + 1}</span><h3 class="serif-display text-xl font-bold mb-3">${esc(step.title)}</h3><p class="font-body text-sm text-on-surface-variant font-light leading-relaxed">${esc(step.text)}</p></div>`
+  ).join('');
+  const includes = FOR_BARBERSHOPS_INCLUDES.map(
+    (item, i) =>
+      `<li class="flex items-start gap-3 bg-surface rounded-xl border border-outline-variant/15 px-5 py-4">${INCLUDE_ICONS_SVG[i % INCLUDE_ICONS_SVG.length]}<span class="font-body text-sm md:text-base text-on-surface">${esc(item)}</span></li>`
+  ).join('');
+  const faq = FOR_BARBERSHOPS_FAQ.map(
+    (item) =>
+      `<details class="group bg-surface rounded-xl border border-outline-variant/15 px-5 py-4"><summary class="cursor-pointer font-body font-bold text-on-surface text-sm md:text-base">${esc(item.question)}</summary><p class="font-body text-sm text-on-surface-variant font-light leading-relaxed mt-3">${esc(item.answer)}</p></details>`
+  ).join('');
+  return `<section class="py-14 md:py-24 bg-surface-container-lowest"><div class="max-w-4xl mx-auto px-4 sm:px-6 text-center"><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-4 block">El espejo IA para barberías</span><h1 class="serif-display text-3xl md:text-5xl font-bold mb-6">${esc(FOR_BARBERSHOPS_HEADLINE)}</h1><p class="font-body text-on-surface-variant max-w-2xl mx-auto text-sm md:text-lg leading-relaxed font-light mb-10">${esc(FOR_BARBERSHOPS_SUBTITLE)}</p>${landingCtas()}</div></section><section id="como-funciona" class="py-12 md:py-20"><div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-12"><div class="text-center mb-12"><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">Alta concierge</span><h2 class="serif-display text-2xl md:text-4xl font-bold">Cómo funciona</h2></div><div class="grid grid-cols-1 md:grid-cols-3 gap-6 md:gap-8">${steps}</div></div></section><section class="py-12 md:py-20 bg-surface-container-lowest"><div class="max-w-5xl mx-auto px-4 sm:px-6 md:px-12"><div class="text-center mb-12"><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">Todo incluido</span><h2 class="serif-display text-2xl md:text-4xl font-bold">Qué incluye tu espejo</h2></div><ul class="grid grid-cols-1 sm:grid-cols-2 gap-4">${includes}</ul></div></section><section class="py-12 md:py-16"><div class="max-w-4xl mx-auto px-4 sm:px-6"><div class="bg-primary/10 border border-primary/30 rounded-2xl px-6 py-8 md:px-10 md:py-10 text-center">${calendarCheckBigSvg}<h2 class="serif-display text-2xl md:text-3xl font-bold mb-4">${esc(FOR_BARBERSHOPS_COMPAT_HEADING)}</h2><p class="font-body text-on-surface-variant max-w-2xl mx-auto text-sm md:text-base leading-relaxed">${esc(FOR_BARBERSHOPS_COMPAT_TEXT)}</p></div></div></section><section class="py-12 md:py-20 bg-surface-container-lowest"><div class="max-w-3xl mx-auto px-4 sm:px-6"><div class="text-center mb-10"><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">Dudas de barbero</span><h2 class="serif-display text-2xl md:text-4xl font-bold">Lo que nos preguntan</h2></div><div class="space-y-3">${faq}</div><p class="font-body text-sm text-on-surface-variant text-center mt-10 flex items-center justify-center gap-2">${instagramSvg} Todo empieza con tu Instagram: es lo único que necesitamos para generar tu catálogo.</p></div></section><section class="py-14 md:py-20"><div class="max-w-4xl mx-auto px-4 sm:px-6 text-center"><h2 class="serif-display text-2xl md:text-4xl font-bold mb-4">Míralo con tus propios ojos</h2><p class="font-body text-on-surface-variant max-w-2xl mx-auto text-sm md:text-base leading-relaxed font-light mb-8">Entra en el espejo de una barbería de verdad y pruébate un corte como lo haría tu cliente. Si te encaja, te montamos el tuyo.</p>${landingCtas()}</div></section>`;
+}
+
+function landingPages(): PrerenderPage[] {
+  return [
+    {
+      path: FOR_BARBERSHOPS_PATH,
+      title: FOR_BARBERSHOPS_TITLE,
+      description: FOR_BARBERSHOPS_DESCRIPTION,
+      image: '',
+      html: pageShell({
+        headerTitle: PRODUCT_NAME,
+        headerSubtitle: 'Para barberías',
+        nav: GLOBAL_NAV,
+        footerText: PRODUCT_FOOTER,
+        children: forBarbershopsView(),
+      }),
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
 // Plantilla: dist/index.html con meta propia y contenido en el root
 // ---------------------------------------------------------------------------
 
@@ -413,7 +498,7 @@ function main(): void {
   const templatePath = join(distDir, 'index.html');
   const template = readFileSync(templatePath, 'utf8');
 
-  const pages = [...globalPages(), ...brandPages(), ...brandHomePages()];
+  const pages = [...globalPages(), ...brandPages(), ...brandHomePages(), ...landingPages()];
 
   // Coherencia con el sitemap: las rutas prerenderizadas son
   // exactamente las del sitemap menos la home global.
@@ -425,6 +510,7 @@ function main(): void {
       ...groups.brandHomes,
       ...groups.brandStylesIndex,
       ...groups.brandStyleDetails,
+      ...groups.landing,
     ].map((url) => url.replace(SITE_ORIGIN, ''))
   );
   const generated = new Set(pages.map((page) => page.path));
@@ -453,7 +539,7 @@ function main(): void {
     `[prerender] ${pages.length} páginas estáticas → dist/<ruta>/index.html + dist/<ruta>.html ` +
       `(1 índice global, ${groups.styleDetails.length} fichas globales, ` +
       `${groups.brandHomes.length} homes de marca, ${groups.brandStylesIndex.length} índices de marca, ` +
-      `${groups.brandStyleDetails.length} fichas de marca)`
+      `${groups.brandStyleDetails.length} fichas de marca, ${groups.landing.length} landing comercial)`
   );
 }
 

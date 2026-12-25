@@ -22,22 +22,30 @@ export function Footer({ onOpenB2BDemo }: { onOpenB2BDemo?: (tab?: B2BTabId) => 
           )}
         </div>
 
-        {onOpenB2BDemo && (
-          <div className="flex items-center gap-4">
-            <button
-              onClick={() => onOpenB2BDemo('branding')}
-              className="font-label uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors"
-            >
-              Personalizar / ROI
-            </button>
-            <button
-              onClick={() => onOpenB2BDemo('qr')}
-              className="font-label uppercase tracking-wider text-primary hover:underline font-bold"
-            >
-              Cartel QR
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-4">
+          <a
+            href="/para-barberias"
+            className="font-label uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors"
+          >
+            ¿Tienes una barbería?
+          </a>
+          {onOpenB2BDemo && (
+            <>
+              <button
+                onClick={() => onOpenB2BDemo('branding')}
+                className="font-label uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors"
+              >
+                Personalizar / ROI
+              </button>
+              <button
+                onClick={() => onOpenB2BDemo('qr')}
+                className="font-label uppercase tracking-wider text-primary hover:underline font-bold"
+              >
+                Cartel QR
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </footer>
   );

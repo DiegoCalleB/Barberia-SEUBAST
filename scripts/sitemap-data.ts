@@ -11,6 +11,7 @@
 
 import { BRAND_PRESETS } from '../src/lib/brands';
 import { resolveBrandCatalog } from '../src/lib/catalog';
+import { FOR_BARBERSHOPS_PATH } from '../src/lib/forBarbershops';
 import {
   allGlobalStyles,
   brandStylePath,
@@ -29,6 +30,7 @@ export interface SitemapUrlGroups {
   brandHomes: string[];
   brandStylesIndex: string[];
   brandStyleDetails: string[];
+  landing: string[];
 }
 
 export function collectSitemapUrls(): SitemapUrlGroups {
@@ -41,6 +43,7 @@ export function collectSitemapUrls(): SitemapUrlGroups {
     brandHomes: [],
     brandStylesIndex: [],
     brandStyleDetails: [],
+    landing: [`${SITE_ORIGIN}${FOR_BARBERSHOPS_PATH}`],
   };
 
   for (const preset of BRAND_PRESETS) {
@@ -63,6 +66,7 @@ export function allSitemapUrls(): string[] {
     ...groups.brandHomes,
     ...groups.brandStylesIndex,
     ...groups.brandStyleDetails,
+    ...groups.landing,
   ];
 }
 

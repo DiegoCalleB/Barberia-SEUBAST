@@ -44,6 +44,11 @@ const BrandStyleDetailPage = React.lazy(() =>
 const BarberPanel = React.lazy(() =>
   import('./components/BarberPanel').then((m) => ({ default: m.BarberPanel }))
 );
+// Landing comercial para barberías (/para-barberias): chunk propio,
+// solo se descarga al visitar esa ruta.
+const ForBarbershopsPage = React.lazy(() =>
+  import('./components/ForBarbershopsPage').then((m) => ({ default: m.ForBarbershopsPage }))
+);
 
 // Respaldo discreto mientras llega el chunk de la vista embed: fondo de
 // la app y un spinner, sin textos.
@@ -102,6 +107,24 @@ export default function App() {
     }
   };
 
+  // Demo instantánea pedida desde otra ruta (la landing comercial
+  // abre el mismo modal B2B, pero el espejo vive en la home): el
+  // preset viaja en sessionStorage y se consume una sola vez al
+  // montar la portada.
+  React.useEffect(() => {
+    let preset: string | null = null;
+    try {
+      preset = window.sessionStorage.getItem('b2bInstantDemoPreset');
+      if (preset) window.sessionStorage.removeItem('b2bInstantDemoPreset');
+    } catch {
+      preset = null;
+    }
+    if (preset === 'madrileno-taper' || preset === 'salamanca-ejecutivo' || preset === 'malasana-crop') {
+      const timer = window.setTimeout(() => handleTriggerInstantDemo(preset as InstantDemoPresetId), 400);
+      return () => window.clearTimeout(timer);
+    }
+  }, []);
+
   // Vista integrable (Fase 8): /embed/<slug> renderiza solo el estilista
   // con la marca de ese slug, para ir dentro del iframe en la web de la
   // barbería. La hidratación de marca de arriba ya resolvió el slug.
@@ -131,6 +154,37 @@ export default function App() {
       <ErrorBoundary>
         <React.Suspense fallback={<ChunkLoading />}>
           <BarberPanel slug={decodeURIComponent(brandPanelMatch[1])} />
+        </React.Suspense>
+      </ErrorBoundary>
+    );
+  }
+  // Landing comercial para barberías: ruta pública propia (en el
+  // sitemap y prerenderizada en build). Lleva su propio branch porque
+  // su CTA «Quiero mi espejo» abre el modal B2B, que aquí se monta
+  // junto a la página; los presets de demo instantánea del modal
+  // viven en el espejo de la home, así que viajan por sessionStorage
+  // y se consumen al llegar (efecto de arriba).
+  const isForBarbershops = pathname === '/para-barberias' || pathname === '/para-barberias/';
+  if (isForBarbershops) {
+    return (
+      <ErrorBoundary>
+        <React.Suspense fallback={<ChunkLoading />}>
+          <ForBarbershopsPage onOpenB2BDemo={openB2BModal} />
+        </React.Suspense>
+        <React.Suspense fallback={null}>
+          <B2BDemoModal
+            isOpen={isB2BModalOpen}
+            initialTab={b2bInitialTab}
+            onClose={() => setIsB2BModalOpen(false)}
+            onTriggerInstantDemo={(presetId) => {
+              try {
+                window.sessionStorage.setItem('b2bInstantDemoPreset', presetId);
+              } catch {
+                /* sin sessionStorage, la demo simplemente no se precarga */
+              }
+              window.location.href = '/';
+            }}
+          />
         </React.Suspense>
       </ErrorBoundary>
     );
