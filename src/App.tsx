@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { AIStylist } from './components/AIStylist';
+import { WaitQueueBand } from './components/WaitQueueBand';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { InstantDemoPresetId, B2BTabId } from './components/B2BDemoModal';
@@ -145,6 +146,11 @@ export default function App() {
     <ErrorBoundary>
       <div className="min-h-screen bg-background flex flex-col" onClick={handleOpenBooking}>
         <Navbar onOpenB2BDemo={openB2BModal} />
+
+        {/* Espera en vivo y cola desde casa (Fase 9): banda de la
+            barbería activa, en la home y en /b/:slug. La vista embed
+            y las fichas de estilos no la llevan (son otras rutas). */}
+        <WaitQueueBand />
 
         <main className="flex-1">
           <AIStylist
