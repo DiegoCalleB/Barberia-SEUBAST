@@ -2,6 +2,8 @@ import React from 'react';
 import { AIStylist } from './AIStylist';
 import { BookingModal } from './BookingModal';
 import { useBrandStore } from '../lib/brandStore';
+import { useBrandOverrides } from '../lib/useBrandOverrides';
+import { brandThemeCssVars, resolveBrandTheme } from '../lib/brandTheme';
 
 // Vista integrable (Fase 8): SOLO el estilista IA con la marca del slug,
 // sin la portada comercial. Es lo que se carga dentro del iframe que el
@@ -12,6 +14,14 @@ import { useBrandStore } from '../lib/brandStore';
 // resuelve /embed/:slug igual que /b/:slug, con el mismo saneado).
 export function EmbedStylist() {
   const brand = useBrandStore();
+  // Tema visual de la barbería dentro de su propia web: el de su
+  // configuración más el que el barbero se probó en su panel en este
+  // aparato. Se pinta como variables en la raíz de la vista (el
+  // modal de reserva vive dentro, así que hereda el tema); sin tema,
+  // la vista queda exactamente como siempre, sin atributos extra.
+  const brandOverrides = useBrandOverrides(brand.brandSlug);
+  const theme = resolveBrandTheme(brand, brandOverrides.theme);
+  const themeVars = brandThemeCssVars(theme);
   const [isBookingModalOpen, setIsBookingModalOpen] = React.useState(false);
   const [preSelectedStyleId, setPreSelectedStyleId] = React.useState<string | null>(null);
   const [preSelectedExtraIds, setPreSelectedExtraIds] = React.useState<string[]>([]);
@@ -38,7 +48,12 @@ export function EmbedStylist() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col" onClick={handleOpenBooking}>
+    <div
+      className="min-h-screen bg-background flex flex-col"
+      onClick={handleOpenBooking}
+      data-ambience={theme?.ambience}
+      style={themeVars ? (themeVars as React.CSSProperties) : undefined}
+    >
       <header className="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-3 flex items-center gap-3">
         {brand.shopLogoUrl ? (
           <img src={brand.shopLogoUrl} alt={brand.shopName} className="h-9 w-9 object-contain" />

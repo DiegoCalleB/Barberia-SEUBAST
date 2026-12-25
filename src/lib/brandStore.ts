@@ -12,7 +12,7 @@ import {
 
 // La definición de marcas, presets y el saneado viven en ./brands (módulo
 // puro y verificable). Aquí se re-exporta para no romper imports existentes.
-export type { BrandConfig, BrandPreset } from './brands';
+export type { BrandConfig, BrandPreset, BrandTheme, BrandAmbience } from './brands';
 export { DEFAULT_BRAND, BRAND_PRESETS, MADRID_BRAND_PRESETS } from './brands';
 
 interface BrandStore extends BrandConfig {
@@ -38,10 +38,16 @@ export const useBrandStore = create<BrandStore>()(
       applyPreset: (config, slug) =>
         set(() => ({
           ...config,
+          // El tema se fija SIEMPRE desde el preset aplicado: como es
+          // opcional, un preset sin tema tiene que limpiar el de la
+          // marca anterior (el merge de zustand conservaría la clave
+          // ausente y Salamanca heredaría el color de otra barbería).
+          theme: config.theme,
           ...(slug !== undefined ? { brandSlug: slug } : {}),
         })),
       setBrandAttribution: (brandSlug, brandOrigen) => set(() => ({ brandSlug, brandOrigen })),
-      resetBrand: () => set(() => ({ ...DEFAULT_BRAND, brandSlug: null, brandOrigen: null })),
+      resetBrand: () =>
+        set(() => ({ ...DEFAULT_BRAND, theme: undefined, brandSlug: null, brandOrigen: null })),
     }),
     {
       name: 'seubast-white-label-brand',

@@ -40,7 +40,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findBrandPresetBySlug } from '../src/lib/brands';
+import { findBrandPresetBySlug, type BrandTheme } from '../src/lib/brands';
+import { brandThemeStyleText, resolveBrandTheme } from '../src/lib/brandTheme';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import {
   FOR_BARBERSHOPS_COMPAT_HEADING,
@@ -120,6 +121,13 @@ function pageShell(opts: {
   nav: { href: string; label: string }[];
   footerText: string;
   children: string;
+  // Tema de la barbería dueña de la página (solo páginas de marca):
+  // el de CONFIGURACIÓN, pintado ya en el HTML como data-ambience y
+  // variables en línea — el mismo espejo que PageShell en
+  // StylePages.tsx. Sin tema, la cáscara sale sin un solo atributo
+  // extra (las páginas globales y la de la marca por defecto quedan
+  // byte a byte como antes).
+  theme?: BrandTheme | null;
 }): string {
   const nav = opts.nav
     .map(
@@ -127,7 +135,11 @@ function pageShell(opts: {
         `<a href="${esc(item.href)}" class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">${esc(item.label)}</a>`
     )
     .join('');
-  return `<div class="min-h-screen bg-background flex flex-col"><header class="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-4"><div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="serif-display text-xl leading-tight text-on-surface truncate">${esc(opts.headerTitle)}</p><p class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant truncate">${esc(opts.headerSubtitle)}</p></div><nav class="flex items-center gap-4">${nav}</nav></div></header><main class="flex-1">${opts.children}</main><footer class="border-t border-outline-variant/15 px-4 sm:px-6 py-4 text-center"><p class="text-[11px] text-on-surface-variant">${esc(opts.footerText)}</p></footer></div>`;
+  const styleText = brandThemeStyleText(opts.theme);
+  const themeAttrs = styleText
+    ? `${opts.theme?.ambience ? ` data-ambience="${esc(opts.theme.ambience)}"` : ''} style="${esc(styleText)}"`
+    : '';
+  return `<div class="min-h-screen bg-background flex flex-col"${themeAttrs}><header class="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-4"><div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="serif-display text-xl leading-tight text-on-surface truncate">${esc(opts.headerTitle)}</p><p class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant truncate">${esc(opts.headerSubtitle)}</p></div><nav class="flex items-center gap-4">${nav}</nav></div></header><main class="flex-1">${opts.children}</main><footer class="border-t border-outline-variant/15 px-4 sm:px-6 py-4 text-center"><p class="text-[11px] text-on-surface-variant">${esc(opts.footerText)}</p></footer></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +292,7 @@ function brandPages(): PrerenderPage[] {
         headerSubtitle: brand.shopSubtitle,
         nav,
         footerText,
+        theme: resolveBrandTheme(brand),
         children: stylesIndexView({
           heading: `Estilos de ${brand.shopName}`,
           intro:
@@ -302,6 +315,7 @@ function brandPages(): PrerenderPage[] {
           headerSubtitle: brand.shopSubtitle,
           nav,
           footerText,
+          theme: resolveBrandTheme(brand),
           children: styleDetailView({
             entry,
             entries,
@@ -365,6 +379,7 @@ function brandHomePages(): PrerenderPage[] {
           { href: brandStylesIndexPath(preset.slug), label: 'Estilos' },
         ],
         footerText: `${brand.shopName} · ${brand.shopAddress}`,
+        theme: resolveBrandTheme(brand),
         children: brandHomeView({ slug: preset.slug, entries }),
       }),
     });

@@ -26,10 +26,28 @@
   body {
     @apply bg-background text-on-background font-body;
   }
-  
+
   .serif-display {
     @apply font-headline;
   }
+}
+
+/* Ambientes de marca (lib/brandTheme.ts): el atributo data-ambience
+   lo pone la superficie de marca (raíz del documento en la portada
+   de marca, raíz de la vista en fichas y embed) junto a las
+   variables del tema. Sin atributo, ninguna regla aplica: el diseño
+   de siempre. El clásico no necesita reglas — serif y dorado ya son
+   el ADN actual —; el urbano pone los titulares en mayúsculas
+   contundentes y el minimal les da aire. */
+[data-ambience="urbano"] .serif-display,
+[data-ambience="urbano"] .font-headline {
+  text-transform: uppercase;
+  letter-spacing: -0.015em;
+}
+
+[data-ambience="minimal"] .serif-display,
+[data-ambience="minimal"] .font-headline {
+  letter-spacing: 0.015em;
 }
 
 @keyframes tryon-shine-sweep {

@@ -3,20 +3,33 @@ import {
   ArrowLeft,
   CalendarDays,
   Link2,
+  Palette,
   RotateCcw,
   Scissors,
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { findBrandPresetBySlug, sanitizeBookingUrl } from '../lib/brands';
+import {
+  findBrandPresetBySlug,
+  sanitizeBookingUrl,
+  type BrandAmbience,
+  type BrandTheme,
+} from '../lib/brands';
 import {
   bookingButtonLabel,
-  hasBrandOverrides,
   readBrandOverrides,
   resolveBookingUrl,
   writeBrandOverrides,
   type BrandOverrides,
 } from '../lib/brandOverrides';
+import {
+  ACCENT_PALETTE,
+  AMBIENCE_META,
+  BRAND_AMBIENCES,
+  brandThemeCssVars,
+  resolveBrandTheme,
+  sanitizeAccentColor,
+} from '../lib/brandTheme';
 import { resolveBrandCatalog } from '../lib/catalog';
 import {
   applyCatalogOverrides,
@@ -49,7 +62,13 @@ import { usePageMeta } from '../lib/usePageMeta';
 //    aterriza en ella. Se guarda como override de marca en este
 //    dispositivo (lib/brandOverrides.ts) y el paso final de la
 //    reserva de este mismo navegador lo ofrece como botón principal.
-// 4. «Lo más probado»: el ranking de try-ons del espejo en este
+// 4. «Tu color y tu ambiente»: el tema visual que el barbero se
+//    prueba (color de acento + uno de tres ambientes), guardado en
+//    el MISMO override de marca y aplicado al momento en su espejo
+//    y su reserva de este aparato. El tema oficial de sus fichas
+//    públicas es el de su configuración (su alta), y la sección lo
+//    dice tal cual.
+// 5. «Lo más probado»: el ranking de try-ons del espejo en este
 //    dispositivo; sin pruebas, se dice tal cual.
 //
 // Ruta /b/<slug>/panel: SPA, sin prerender y fuera del sitemap (es una
@@ -105,6 +124,7 @@ export function BarberPanel({ slug }: { slug: string }) {
       shopName={preset.config.shopName}
       brand={preset.config}
       bookingUrl={preset.config.bookingUrl}
+      configTheme={preset.config.theme}
     />
   );
 }
@@ -114,11 +134,13 @@ function BarberPanelForBrand({
   shopName,
   brand,
   bookingUrl,
+  configTheme,
 }: {
   slug: string;
   shopName: string;
   brand: Parameters<typeof resolveBrandCatalog>[0];
   bookingUrl?: string;
+  configTheme?: BrandTheme;
 }) {
   const storage = useLocalStorage();
 
@@ -139,6 +161,31 @@ function BarberPanelForBrand({
   const effectiveBookingUrl = resolveBookingUrl({ bookingUrl }, brandOverrides);
   const [bookingUrlInput, setBookingUrlInput] = useState<string>(() => effectiveBookingUrl ?? '');
   const [bookingSaved, setBookingSaved] = useState(false);
+  // Tema visual (color + ambiente): el borrador arranca de lo que el
+  // barbero ya se probó en este aparato (override) o, si no, del tema
+  // de su configuración. La paleta fija el acento; el campo hex es un
+  // color propio que, si trae texto, manda sobre la paleta al guardar.
+  const [themeAmbience, setThemeAmbience] = useState<BrandAmbience | ''>(
+    () => brandOverrides.theme?.ambience ?? configTheme?.ambience ?? ''
+  );
+  const [themeAccent, setThemeAccent] = useState<string>(
+    () => brandOverrides.theme?.accent ?? configTheme?.accent ?? ''
+  );
+  const [themeHexInput, setThemeHexInput] = useState('');
+  const [themeError, setThemeError] = useState<string | null>(null);
+  const [themeSaved, setThemeSaved] = useState(false);
+  // El tema que se está probando en el borrador, resuelto contra la
+  // configuración: es el que pintan las muestras y la vista previa.
+  const draftAccent = themeHexInput.trim()
+    ? sanitizeAccentColor(themeHexInput) ?? undefined
+    : themeAccent || undefined;
+  const draftTheme = resolveBrandTheme(
+    { theme: configTheme },
+    {
+      ambience: themeAmbience || undefined,
+      accent: draftAccent,
+    }
+  );
   const [queue, setQueue] = useState<WaitQueueEntry[]>([]);
   const [tryOnCounts, setTryOnCounts] = useState<TryOnCounts>({});
   const [now, setNow] = useState(() => new Date());
@@ -216,7 +263,12 @@ function BarberPanelForBrand({
     const candidate =
       trimmed && !/^https?:\/\//i.test(trimmed) ? `https://${trimmed}` : trimmed;
     const clean = sanitizeBookingUrl(candidate);
-    writeBrandOverrides(storage, slug, clean ? { bookingUrl: clean } : {});
+    // El enlace y el tema comparten la misma clave de overrides:
+    // guardar uno conserva el otro tal y como está en el aparato.
+    const next: BrandOverrides = { ...brandOverrides };
+    if (clean) next.bookingUrl = clean;
+    else delete next.bookingUrl;
+    writeBrandOverrides(storage, slug, next);
     // Se re-lee lo guardado, como en el catálogo: el estado del panel
     // es exactamente lo que hay en el dispositivo.
     const saved = readBrandOverrides(storage, slug);
@@ -228,9 +280,56 @@ function BarberPanelForBrand({
 
   const handleResetBookingUrl = () => {
     if (!storage) return;
-    writeBrandOverrides(storage, slug, {});
-    setBrandOverrides({});
+    const next: BrandOverrides = { ...brandOverrides };
+    delete next.bookingUrl;
+    writeBrandOverrides(storage, slug, next);
+    setBrandOverrides(readBrandOverrides(storage, slug));
     setBookingUrlInput(bookingUrl ?? '');
+  };
+
+  const handleSaveTheme = () => {
+    if (!storage) return;
+    // Un hex propio a medias no se guarda: se avisa y no se toca
+    // nada. Sin hex, manda la paleta; sin ninguno de los dos, el
+    // ambiente respira con su acento por defecto.
+    let accent: string | undefined;
+    if (themeHexInput.trim()) {
+      const own = sanitizeAccentColor(themeHexInput);
+      if (!own) {
+        setThemeError('Ese color no vale: escríbelo como #RRGGBB (p. ej. #C9A227) o elige uno de la paleta.');
+        return;
+      }
+      accent = own;
+    } else if (themeAccent) {
+      accent = sanitizeAccentColor(themeAccent) ?? undefined;
+    }
+    setThemeError(null);
+    const theme: BrandTheme = {
+      ambience: themeAmbience || undefined,
+      accent,
+    };
+    if (theme.ambience === undefined) delete theme.ambience;
+    if (theme.accent === undefined) delete theme.accent;
+    const next: BrandOverrides = { ...brandOverrides };
+    if (theme.ambience !== undefined || theme.accent !== undefined) next.theme = theme;
+    else delete next.theme;
+    writeBrandOverrides(storage, slug, next);
+    const saved = readBrandOverrides(storage, slug);
+    setBrandOverrides(saved);
+    setThemeSaved(true);
+    window.setTimeout(() => setThemeSaved(false), 1800);
+  };
+
+  const handleResetTheme = () => {
+    if (!storage) return;
+    const next: BrandOverrides = { ...brandOverrides };
+    delete next.theme;
+    writeBrandOverrides(storage, slug, next);
+    setBrandOverrides(readBrandOverrides(storage, slug));
+    setThemeAmbience(configTheme?.ambience ?? '');
+    setThemeAccent(configTheme?.accent ?? '');
+    setThemeHexInput('');
+    setThemeError(null);
   };
 
   const rankingName = (styleId: string): string => {
@@ -395,7 +494,7 @@ function BarberPanelForBrand({
                 Todavía no hay enlace guardado en este aparato: la reserva termina en WhatsApp.
               </p>
             )}
-            {hasBrandOverrides(brandOverrides) && (
+            {brandOverrides.bookingUrl !== undefined && (
               <button
                 onClick={handleResetBookingUrl}
                 className="border border-outline-variant/30 text-on-surface px-5 py-3 rounded-xl font-label uppercase text-[11px] tracking-widest font-bold hover:border-primary hover:text-primary transition-all flex items-center gap-2"
@@ -407,7 +506,182 @@ function BarberPanelForBrand({
           </div>
         </section>
 
-        {/* 4 · Lo más probado */}
+        {/* 4 · Tu color y tu ambiente */}
+        <section aria-label="Tu color y tu ambiente" className="space-y-4">
+          <div>
+            <h2 className="font-headline text-xl text-on-surface flex items-center gap-2">
+              <Palette size={20} className="text-primary" />
+              Tu color y tu ambiente
+            </h2>
+            <p className="text-sm text-on-surface-variant mt-1 max-w-2xl">
+              Tu espejo lleva tu marca: elige tu color y cómo suenan tus titulares. Se aplica al
+              momento en tu página y en tu reserva, en este aparato, para que lo veas con tus
+              propios ojos antes de dejarlo puesto.
+            </p>
+          </div>
+          <div className="bg-surface border border-outline-variant/15 rounded-2xl p-5 space-y-6">
+            <div className="space-y-2">
+              <p className="text-[11px] font-label uppercase tracking-wider text-primary font-bold">
+                Ambiente
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {BRAND_AMBIENCES.map((ambience) => {
+                  const meta = AMBIENCE_META[ambience];
+                  const sampleTheme = resolveBrandTheme(
+                    { theme: configTheme },
+                    { ambience, accent: draftAccent }
+                  );
+                  const sampleVars = brandThemeCssVars(sampleTheme);
+                  const selected = themeAmbience === ambience;
+                  return (
+                    <button
+                      key={ambience}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setThemeAmbience(ambience)}
+                      className={`text-left rounded-xl border px-4 py-4 transition-all ${
+                        selected
+                          ? 'border-primary ring-1 ring-primary'
+                          : 'border-outline-variant/30 hover:border-primary/60'
+                      }`}
+                    >
+                      <span
+                        data-ambience={ambience}
+                        style={sampleVars ? (sampleVars as React.CSSProperties) : undefined}
+                        className="block"
+                      >
+                        <span className="serif-display text-2xl text-primary block leading-none">
+                          Aa
+                        </span>
+                        <span className="serif-display text-base text-on-surface block mt-2">
+                          {meta.label}
+                        </span>
+                      </span>
+                      <span className="block text-xs text-on-surface-variant mt-2 leading-relaxed">
+                        {meta.description}
+                      </span>
+                      {selected && (
+                        <span className="block text-[11px] font-label uppercase tracking-wider text-primary font-bold mt-2">
+                          Elegido
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-label uppercase tracking-wider text-primary font-bold">
+                Tu color
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {ACCENT_PALETTE.map((swatch) => {
+                  const selected =
+                    !themeHexInput.trim() && themeAccent.toUpperCase() === swatch.hex;
+                  return (
+                    <button
+                      key={swatch.hex}
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={`${swatch.label} (${swatch.hex})`}
+                      title={`${swatch.label} · ${swatch.hex}`}
+                      onClick={() => {
+                        setThemeAccent(swatch.hex);
+                        setThemeHexInput('');
+                        setThemeError(null);
+                      }}
+                      className={`w-10 h-10 rounded-full border transition-all ${
+                        selected
+                          ? 'ring-2 ring-primary ring-offset-2 ring-offset-surface border-transparent'
+                          : 'border-outline-variant/40 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch.hex }}
+                    />
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setThemeAccent('');
+                    setThemeHexInput('');
+                    setThemeError(null);
+                  }}
+                  className="text-xs font-label uppercase tracking-wider text-on-surface-variant hover:text-primary transition-colors px-2 py-2"
+                >
+                  Sin color propio
+                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
+                <label
+                  htmlFor="theme-hex"
+                  className="text-xs text-on-surface-variant shrink-0"
+                >
+                  ¿Tu color exacto? Escríbelo:
+                </label>
+                <input
+                  id="theme-hex"
+                  type="text"
+                  value={themeHexInput}
+                  onChange={(event) => setThemeHexInput(event.target.value)}
+                  placeholder="#RRGGBB (p. ej. #C9A227)"
+                  className="w-56 bg-surface-container border border-outline-variant/30 rounded-xl px-3.5 py-2.5 text-sm text-on-surface focus:border-primary outline-none"
+                />
+              </div>
+              {themeError && <p className="text-sm text-red-300">{themeError}</p>}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-label uppercase tracking-wider text-primary font-bold">
+                Así se ve
+              </p>
+              <div
+                data-ambience={draftTheme?.ambience}
+                style={
+                  draftTheme
+                    ? ((brandThemeCssVars(draftTheme) ?? undefined) as React.CSSProperties | undefined)
+                    : undefined
+                }
+                className="rounded-xl border border-outline-variant/20 bg-background px-5 py-5 flex flex-wrap items-center justify-between gap-4"
+              >
+                <span className="serif-display text-2xl text-on-surface">{shopName}</span>
+                <span className="bg-primary text-on-primary px-5 py-3 rounded-xl font-label uppercase text-[11px] tracking-widest font-bold">
+                  Reservar
+                </span>
+              </div>
+              <p className="text-xs text-on-surface-variant">
+                {draftTheme
+                  ? 'Esto es lo que respira tu espejo con el tema que estás probando.'
+                  : 'Sin tema elegido: tu espejo se ve con el diseño de siempre.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleSaveTheme}
+                className="bg-primary text-on-primary px-5 py-3 rounded-xl font-label uppercase text-[11px] tracking-widest font-bold hover:bg-primary/90 transition-all"
+              >
+                {themeSaved ? '¡Guardado!' : 'Guardar tema'}
+              </button>
+              {brandOverrides.theme !== undefined && (
+                <button
+                  onClick={handleResetTheme}
+                  className="border border-outline-variant/30 text-on-surface px-5 py-3 rounded-xl font-label uppercase text-[11px] tracking-widest font-bold hover:border-primary hover:text-primary transition-all flex items-center gap-2"
+                >
+                  <RotateCcw size={14} />
+                  Restablecer tema
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Este tema se aplica en este aparato. El tema oficial de tus fichas públicas — las
+              que encuentra Google — es el que dejamos puesto en tu alta; si quieres cambiarlo,
+              nos lo pides y lo ajustamos nosotros.
+            </p>
+          </div>
+        </section>
+
+        {/* 5 · Lo más probado */}
         <section aria-label="Lo que más se prueba la gente" className="space-y-4">
           <div>
             <h2 className="font-headline text-xl text-on-surface flex items-center gap-2">
