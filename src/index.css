@@ -32,7 +32,33 @@
   }
 }
 
+@keyframes tryon-shine-sweep {
+  0% {
+    left: -55%;
+  }
+  100% {
+    left: 115%;
+  }
+}
+
 @layer utilities {
+  /* Barrido de brillo sobre la foto mientras la IA crea el look. */
+  .tryon-shine {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 45%;
+    background: linear-gradient(
+      100deg,
+      transparent,
+      rgba(233, 193, 118, 0.16),
+      rgba(255, 255, 255, 0.1),
+      transparent
+    );
+    animation: tryon-shine-sweep 2.2s ease-in-out infinite;
+    pointer-events: none;
+  }
+
   .menu-divider {
     height: 1px;
     background: linear-gradient(90deg, transparent 0%, #e9c176 50%, transparent 100%);
