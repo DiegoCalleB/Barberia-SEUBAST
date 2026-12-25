@@ -26,7 +26,13 @@
 // rutas no generadas (p. ej. un styleId desconocido) siguen cayendo a
 // la SPA, que enseña su aviso amable.
 //
-// Fuera a propósito: la home y las /b/:slug (la portada completa del
+// Las homes de marca /b/:slug también se prerenderizan: no la portada
+// interactiva del estilista (esa sigue siendo la SPA, que monta
+// encima), sino su contenido público — nombre, tagline, dirección y
+// la lista de servicios de su catálogo con precios —, que es lo que
+// un rastreador necesita para indexar la barbería.
+//
+// Fuera a propósito: la home global / (la portada completa del
 // estilista, con estado y sesión: se queda como SPA) y las
 // /embed/<slug> (viven en iframes ajenos).
 
@@ -159,7 +165,7 @@ function styleDetailView(opts: {
       ? `<div class="border-t border-outline-variant/15 pt-6 mb-10"><h2 class="serif-display text-xl md:text-2xl font-bold mb-4">Este look combina</h2><ul class="space-y-2 font-body text-sm">${hairPart ? `<li>Pelo: <a href="${esc(opts.styleHref(hairPart.id))}" class="text-primary hover:underline font-bold">${esc(hairPart.name)}</a></li>` : ''}${beardPart ? `<li>Barba: <a href="${esc(opts.styleHref(beardPart.id))}" class="text-primary hover:underline font-bold">${esc(beardPart.name)}</a></li>` : ''}</ul></div>`
       : '';
 
-  return `<section class="py-10 md:py-16 bg-surface-container-lowest"><div class="max-w-6xl mx-auto px-4 sm:px-6 md:px-12"><div class="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 items-start"><div class="relative overflow-hidden rounded-lg aspect-[4/5] bg-black"><img src="${esc(entry.image)}" alt="${esc(entry.name)}" class="w-full h-full object-cover" referrerpolicy="no-referrer"><div class="absolute bottom-4 left-4 bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full flex items-center gap-1.5">${clockSvg}<span class="font-label uppercase tracking-widest text-[9px] font-bold">${entry.duration} min</span></div></div><div><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">${esc(STYLE_CATEGORY_LABELS[entry.category])}</span><h1 class="serif-display text-3xl md:text-5xl font-bold mb-4">${esc(entry.name)}</h1><p class="font-body text-on-surface-variant leading-relaxed font-light mb-6">${esc(entry.description)}</p><p class="font-body text-sm text-on-surface-variant mb-8">${esc(opts.priceLabel)}: <strong class="text-on-surface text-base">${formatPrice(entry.price)}</strong> · ${entry.duration} min</p><a href="${esc(opts.ctaHref)}" class="inline-flex items-center gap-2 bg-primary text-on-primary px-6 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-colors shadow-lg mb-10">Pruébatelo en ti ${arrowRightSvg}</a>${recipe}${parts}${opts.extra}</div></div></div></section>`;
+  return `<section class="py-10 md:py-16 bg-surface-container-lowest"><div class="max-w-6xl mx-auto px-4 sm:px-6 md:px-12"><div class="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 items-start"><div class="relative overflow-hidden rounded-lg aspect-[4/5] bg-black"><img src="${esc(entry.image)}" alt="${esc(entry.name)}" fetchpriority="high" class="w-full h-full object-cover" referrerpolicy="no-referrer"><div class="absolute bottom-4 left-4 bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full flex items-center gap-1.5">${clockSvg}<span class="font-label uppercase tracking-widest text-[9px] font-bold">${entry.duration} min</span></div></div><div><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">${esc(STYLE_CATEGORY_LABELS[entry.category])}</span><h1 class="serif-display text-3xl md:text-5xl font-bold mb-4">${esc(entry.name)}</h1><p class="font-body text-on-surface-variant leading-relaxed font-light mb-6">${esc(entry.description)}</p><p class="font-body text-sm text-on-surface-variant mb-8">${esc(opts.priceLabel)}: <strong class="text-on-surface text-base">${formatPrice(entry.price)}</strong> · ${entry.duration} min</p><a href="${esc(opts.ctaHref)}" class="inline-flex items-center gap-2 bg-primary text-on-primary px-6 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-colors shadow-lg mb-10">Pruébatelo en ti ${arrowRightSvg}</a>${recipe}${parts}${opts.extra}</div></div></div></section>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -296,6 +302,61 @@ function brandPages(): PrerenderPage[] {
   return pages;
 }
 
+// ---------------------------------------------------------------------------
+// Home de marca (contenido público de /b/:slug)
+// ---------------------------------------------------------------------------
+
+function brandHomeView(opts: {
+  slug: string;
+  entries: CatalogStyleEntry[];
+}): string {
+  const preset = findBrandPresetBySlug(opts.slug);
+  if (!preset) throw new Error(`[prerender] Marca no encontrada: ${opts.slug}`);
+  const brand = preset.config;
+  const categories: StyleCategory[] = ['hair', 'beard', 'combined'];
+  const groups = categories
+    .map((category) => {
+      const group = opts.entries.filter((entry) => entry.category === category);
+      if (group.length === 0) return '';
+      const rows = group
+        .map(
+          (entry) =>
+            `<li class="flex items-baseline justify-between gap-4 py-3 border-b border-outline-variant/10 last:border-b-0"><div class="min-w-0"><a href="${esc(brandStylePath(opts.slug, entry.id))}" class="font-body font-bold text-on-surface hover:text-primary transition-colors">${esc(entry.name)}</a><p class="font-body text-xs text-on-surface-variant font-light leading-relaxed">${esc(entry.description)}</p></div><span class="font-label uppercase tracking-widest text-[10px] font-bold whitespace-nowrap">${entry.duration} min · ${formatPrice(entry.price)}</span></li>`
+        )
+        .join('');
+      return `<div class="mb-12 last:mb-0"><h2 class="serif-display text-2xl md:text-3xl font-bold mb-4">${esc(STYLE_CATEGORY_LABELS[category])}<span class="text-on-surface-variant text-base md:text-lg font-body font-light"> · ${group.length}</span></h2><ul>${rows}</ul></div>`;
+    })
+    .join('');
+  return `<section class="py-12 md:py-20 bg-surface-container-lowest"><div class="max-w-5xl mx-auto px-4 sm:px-6 md:px-12"><div class="text-center mb-12 md:mb-16"><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">${esc(brand.shopDistrict)}</span><h1 class="serif-display text-3xl md:text-5xl font-bold mb-4">${esc(brand.shopName)}</h1><p class="font-body text-on-surface-variant max-w-2xl mx-auto text-sm md:text-base leading-relaxed font-light mb-2">${esc(brand.shopSubtitle)}</p><p class="font-body text-sm text-on-surface-variant mb-8">${esc(brand.shopAddress)}</p><a href="${esc(`/b/${opts.slug}#ai-stylist`)}" class="inline-flex items-center gap-2 bg-primary text-on-primary px-6 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-colors shadow-lg">Pruébate un look con IA ${arrowRightSvg}</a></div><h2 class="serif-display text-2xl md:text-3xl font-bold mb-6">Servicios y precios</h2>${groups}<p class="font-body text-sm mt-10"><a href="${esc(brandStylesIndexPath(opts.slug))}" class="text-primary hover:underline font-bold">Ver el catálogo de estilos de ${esc(brand.shopName)}</a></p></div></section>`;
+}
+
+function brandHomePages(): PrerenderPage[] {
+  const pages: PrerenderPage[] = [];
+
+  for (const preset of collectBrandSlugs()) {
+    const brand = preset.config;
+    const entries = catalogEntries(resolveBrandCatalog(brand));
+    pages.push({
+      path: `/b/${preset.slug}`,
+      title: `${brand.shopName} · ${PRODUCT_NAME}`,
+      description: `${brand.shopSubtitle}. ${brand.shopDistrict} — ${brand.shopAddress}. Consulta sus servicios con precio y pruébate un look con IA antes de sentarte en el sillón.`,
+      image: entries[0]?.image ?? '',
+      html: pageShell({
+        headerTitle: brand.shopName,
+        headerSubtitle: brand.shopSubtitle,
+        nav: [
+          { href: `/b/${preset.slug}`, label: 'Espejo IA' },
+          { href: brandStylesIndexPath(preset.slug), label: 'Estilos' },
+        ],
+        footerText: `${brand.shopName} · ${brand.shopAddress}`,
+        children: brandHomeView({ slug: preset.slug, entries }),
+      }),
+    });
+  }
+
+  return pages;
+}
+
 function collectBrandSlugs() {
   // Las marcas salen del mismo registro que usa el sitemap.
   return collectSitemapUrls().brandHomes.map((url) => {
@@ -352,15 +413,19 @@ function main(): void {
   const templatePath = join(distDir, 'index.html');
   const template = readFileSync(templatePath, 'utf8');
 
-  const pages = [...globalPages(), ...brandPages()];
+  const pages = [...globalPages(), ...brandPages(), ...brandHomePages()];
 
   // Coherencia con el sitemap: las rutas prerenderizadas son
-  // exactamente las del sitemap menos la home y las homes de marca.
+  // exactamente las del sitemap menos la home global.
   const groups = collectSitemapUrls();
   const expected = new Set(
-    [...groups.stylesIndex, ...groups.styleDetails, ...groups.brandStylesIndex, ...groups.brandStyleDetails].map(
-      (url) => url.replace(SITE_ORIGIN, '')
-    )
+    [
+      ...groups.stylesIndex,
+      ...groups.styleDetails,
+      ...groups.brandHomes,
+      ...groups.brandStylesIndex,
+      ...groups.brandStyleDetails,
+    ].map((url) => url.replace(SITE_ORIGIN, ''))
   );
   const generated = new Set(pages.map((page) => page.path));
   const missing = [...expected].filter((path) => !generated.has(path));
@@ -387,7 +452,8 @@ function main(): void {
   console.log(
     `[prerender] ${pages.length} páginas estáticas → dist/<ruta>/index.html + dist/<ruta>.html ` +
       `(1 índice global, ${groups.styleDetails.length} fichas globales, ` +
-      `${groups.brandStylesIndex.length} índices de marca, ${groups.brandStyleDetails.length} fichas de marca)`
+      `${groups.brandHomes.length} homes de marca, ${groups.brandStylesIndex.length} índices de marca, ` +
+      `${groups.brandStyleDetails.length} fichas de marca)`
   );
 }
 
