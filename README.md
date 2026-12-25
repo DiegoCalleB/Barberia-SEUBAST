@@ -24,6 +24,22 @@ Requisitos: Node.js 22+
 
 Variables de entorno: ver `.env.example` (`GEMINI_API_KEY` es la única imprescindible; `FRESHA_BOOKING_URL` activa el enlace real de reserva de Fresha).
 
+## Enlaces de marca blanca
+
+Cada barbería tiene un enlace propio que abre la app ya vestida con su marca, sin depender del navegador de quien lo abre:
+
+- **Ruta canónica (presets):** `/b/<slug>` — la marca sale del registro de presets en `src/lib/brands.ts` (fuente única). Slugs disponibles: `seubast`, `salamanca`, `malasana`, `chamberi`. Un slug desconocido no rompe nada: se abre la app con la marca por defecto o la que traiga la query string.
+- **Marca personalizada (query string):** `?shop=…&barrio=…&wa=…&dir=…&logo=…`, compatible con los enlaces generados hasta ahora. Si la configuración coincide exactamente con un preset, el generador de enlaces usa la ruta canónica en vez de la query string.
+- **Origen del cartel QR:** el estudio de carteles añade `?origen=…` según la ubicación del cartel (`espera` en sala de espera, `espejo` en el espejo del sillón, `escaparate` en el escaparate). La app captura ese valor al abrirse y lo guarda en el store de marca (`brandOrigen`, junto al slug en `brandSlug`) para que una futura analítica pueda atribuir visitas a cada cartel; de momento no se envía a ningún sitio.
+
+**Saneado de lo que entra por URL** (funciones en `src/lib/brands.ts`, verificables con `npx tsx scripts/verify-fase5.ts`): todo valor de la ruta o la query pasa por una función de saneado única antes de tocar la marca. Textos con longitud máxima por campo (nombre 60, barrio 80, dirección 120), sin caracteres de control y sin `<` ni `>`; WhatsApp reducido a dígitos y validado (móvil/fijo español o internacional de 10 a 15 dígitos); logo solo con URL `http`/`https` (los logos subidos desde la app como data URL no pasan por la URL); slug y origen solo con `[a-z0-9-_]` en minúsculas. Un valor inválido se ignora campo a campo y se usa el preset o el valor por defecto: la página nunca se rompe por un enlace manipulado.
+
+En producción, Express sirve la SPA con fallback a `index.html` para cualquier ruta que no sea de API (por eso `/b/<slug>` funciona sin ruta nueva en el servidor), las rutas `/api/*` desconocidas devuelven 404 en JSON, y `vercel.json` declara el mismo rewrite `/b/:slug → /index.html` para el despliegue en Vercel.
+
+**Catálogo por barbería (estructura preparada, consumo en la Fase 8).** Cada barbería tiene sus propios cortes y barbas, así que `BrandConfig` incluye ya un campo opcional `catalog` con los ids de estilos activos por grupo (`haircutIds`, `beardIds`, `combinedIds`, referenciando `HAIRCUT_STYLES`, `BEARD_STYLES` y `COMBINED_STYLES` de `src/constants.ts`). Si el campo falta — como en los presets actuales — significa «catálogo por defecto completo». El catálogo se define en el registro de marcas, no por URL. En esta fase ningún componente lo consume: el estilista y la reserva siguen usando las constantes globales; filtrar por marca será trabajo de la Fase 8, sin tener que reabrir esta estructura.
+
+**Pensada para embeberse y para ser la web de quien no tiene.** La ruta `/b/<slug>` es también el destino integrable del producto: una barbería con web puede incrustarla en un iframe en su propia página, y una barbería sin web puede usarla directamente como su mini-web (su marca, su WhatsApp, su carta). Por eso las rutas de la app permiten el enmarcado desde cualquier dominio: el servidor envía `Content-Security-Policy: frame-ancestors *` en las rutas de la app (nunca en `/api/*`) y no envía `X-Frame-Options`; `vercel.json` declara la misma cabecera para `/` y `/b/:slug` en el despliegue de Vercel. Es una decisión deliberada: dentro de la app no ocurre ninguna acción sensible (la reserva sale hacia WhatsApp o Fresha). El componente integrable como tal (snippet/widget para pegar en webs de terceros) se construirá en una fase posterior apoyándose en esta ruta; aquí solo queda el terreno preparado.
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) ejecuta en cada push y pull request: `npm ci`, `npm run typecheck` y `npm run build`.

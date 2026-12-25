@@ -82,8 +82,8 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
     e.target.value = '';
   };
 
-  const handlePresetClick = (preset: BrandConfig) => {
-    brand.applyPreset(preset);
+  const handlePresetClick = (preset: BrandConfig, slug?: string) => {
+    brand.applyPreset(preset, slug ?? null);
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 1800);
   };
@@ -207,7 +207,7 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
                       return (
                         <button
                           key={preset.label}
-                          onClick={() => handlePresetClick(preset.config)}
+                          onClick={() => handlePresetClick(preset.config, preset.slug)}
                           className={`p-2.5 rounded-xl border text-left transition-all ${
                             isCurrent
                               ? 'border-primary bg-primary/15 text-primary'
