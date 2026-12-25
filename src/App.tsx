@@ -1,14 +1,38 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Navbar } from './components/Navbar';
-import { Menu } from './components/Menu';
 import { AIStylist } from './components/AIStylist';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { BookingModal } from './components/BookingModal';
-import { EmbedStylist } from './components/EmbedStylist';
-import { B2BDemoModal, InstantDemoPresetId, B2BTabId } from './components/B2BDemoModal';
+import type { InstantDemoPresetId, B2BTabId } from './components/B2BDemoModal';
 import { hydrateBrandFromUrl } from './lib/brandStore';
+
+// Code-splitting: lo que no se ve en el primer pintado no viaja en el
+// chunk inicial. La carta de precios (plegada por defecto), los modales
+// (cerrados al entrar) y la vista embed (otra ruta) se cargan bajo
+// demanda; el estilista de la portada sigue en el chunk principal.
+const Menu = React.lazy(() =>
+  import('./components/Menu').then((m) => ({ default: m.Menu }))
+);
+const BookingModal = React.lazy(() =>
+  import('./components/BookingModal').then((m) => ({ default: m.BookingModal }))
+);
+const B2BDemoModal = React.lazy(() =>
+  import('./components/B2BDemoModal').then((m) => ({ default: m.B2BDemoModal }))
+);
+const EmbedStylist = React.lazy(() =>
+  import('./components/EmbedStylist').then((m) => ({ default: m.EmbedStylist }))
+);
+
+// Respaldo discreto mientras llega el chunk de la vista embed: fondo de
+// la app y un spinner, sin textos.
+function ChunkLoading() {
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="w-10 h-10 rounded-full border-2 border-outline-variant/40 border-t-primary animate-spin" />
+    </div>
+  );
+}
 
 export default function App() {
   const [isBookingModalOpen, setIsBookingModalOpen] = React.useState(false);
@@ -64,7 +88,9 @@ export default function App() {
   if (isEmbedView) {
     return (
       <ErrorBoundary>
-        <EmbedStylist />
+        <React.Suspense fallback={<ChunkLoading />}>
+          <EmbedStylist />
+        </React.Suspense>
       </ErrorBoundary>
     );
   }
@@ -97,30 +123,38 @@ export default function App() {
             </div>
           </div>
 
-          {showPriceMenu && <Menu />}
+          {showPriceMenu && (
+            <React.Suspense fallback={null}>
+              <Menu />
+            </React.Suspense>
+          )}
         </main>
 
         <Footer onOpenB2BDemo={openB2BModal} />
       </div>
 
-      <BookingModal
-        isOpen={isBookingModalOpen}
-        onClose={() => {
-          setIsBookingModalOpen(false);
-          setPreSelectedStyleId(null);
-          setPreSelectedExtraIds([]);
-        }}
-        initialStyleId={preSelectedStyleId}
-        initialExtraIds={preSelectedExtraIds}
-        initialBarberId={null}
-      />
+      <React.Suspense fallback={null}>
+        <BookingModal
+          isOpen={isBookingModalOpen}
+          onClose={() => {
+            setIsBookingModalOpen(false);
+            setPreSelectedStyleId(null);
+            setPreSelectedExtraIds([]);
+          }}
+          initialStyleId={preSelectedStyleId}
+          initialExtraIds={preSelectedExtraIds}
+          initialBarberId={null}
+        />
+      </React.Suspense>
 
-      <B2BDemoModal
-        isOpen={isB2BModalOpen}
-        initialTab={b2bInitialTab}
-        onClose={() => setIsB2BModalOpen(false)}
-        onTriggerInstantDemo={handleTriggerInstantDemo}
-      />
+      <React.Suspense fallback={null}>
+        <B2BDemoModal
+          isOpen={isB2BModalOpen}
+          initialTab={b2bInitialTab}
+          onClose={() => setIsB2BModalOpen(false)}
+          onTriggerInstantDemo={handleTriggerInstantDemo}
+        />
+      </React.Suspense>
     </ErrorBoundary>
   );
 }

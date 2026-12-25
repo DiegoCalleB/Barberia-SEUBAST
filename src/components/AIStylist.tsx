@@ -21,6 +21,7 @@ import {
   FileText,
   Award,
   Plus,
+  Share,
   Share2,
   Clock,
   RotateCcw,
@@ -46,6 +47,8 @@ import {
   StyleVibe,
   MaintenanceLevel
 } from '../constants';
+import { BeforeAfter } from './BeforeAfter';
+import { downloadLookImage, lookShareSupported, shareLookImage } from '../lib/shareLook';
 import { buildTryOnKey, requestTryOn, recordTiming } from '../lib/tryonCache';
 import type { TryOnKeyParams } from '../lib/tryonCache';
 import { useAuth } from '../lib/useAuth';
@@ -55,6 +58,26 @@ import type { InstantDemoPresetId, B2BTabId } from './B2BDemoModal';
 import { db, OperationType, handleFirestoreError, auth } from '../lib/firebase';
 import { collection, addDoc, getDocs, query, where, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { signInWithPopup, GoogleAuthProvider } from 'firebase/auth';
+
+// Fases del estado de carga del try-on: rotan por tiempo mientras la IA
+// genera (sin porcentajes falsos: es un indicador de progreso honesto).
+const TRYON_PHASES = ['Analizando tu rostro…', 'Aplicando el corte…', 'Retocando…'];
+
+function TryOnPhases() {
+  const [phaseIdx, setPhaseIdx] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setPhaseIdx((i) => (i + 1) % TRYON_PHASES.length),
+      2400
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <p className="text-white/70 text-sm max-w-md" aria-live="polite">
+      Creando tu look: {TRYON_PHASES[phaseIdx]}
+    </p>
+  );
+}
 
 export function AIStylist({
   onBookStyle,
@@ -96,9 +119,9 @@ export function AIStylist({
   const [duelPair, setDuelPair] = useState<[string, string]>(['', '']);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
-  // Instant 120fps Before/After Split Slider refs (no React re-render on pointer move)
+  // Comparador antes/después: modo 'slider' (cortina del componente
+  // BeforeAfter) o 'clean' (solo la imagen generada, sin cortina).
   const [compareMode, setCompareMode] = useState<'slider' | 'clean'>('slider');
-  const sliderPosRef = useRef<number>(50);
 
   // Pasada de velocidad del try-on (ver src/lib/tryonCache.ts):
   // - photoEpochRef: se incrementa cada vez que cambia la foto o se
@@ -129,11 +152,6 @@ export function AIStylist({
     }
   };
 
-  const isDraggingSliderRef = useRef<boolean>(false);
-  const mirrorContainerRef = useRef<HTMLDivElement>(null);
-  const sliderOverlayRef = useRef<HTMLImageElement>(null);
-  const sliderHandleRef = useRef<HTMLDivElement>(null);
-
   // Client Profile for Pro Recommendation & Catalog Filtering
   const [ageGroup, setAgeGroup] = useState<AgeGroup>('auto');
   const [styleVibe, setStyleVibe] = useState<StyleVibe>('auto');
@@ -151,6 +169,14 @@ export function AIStylist({
   const [activePanelTab, setActivePanelTab] = useState<'catalog' | 'pro' | 'reference'>('catalog');
   const [showExtrasPanel, setShowExtrasPanel] = useState<boolean>(false);
   const [isGeneratingShareCard, setIsGeneratingShareCard] = useState<boolean>(false);
+
+  // Compartir el look suelto con la Web Share API: el botón solo existe
+  // si el navegador puede compartir archivos (si no, ni se pinta).
+  const [canShareLook, setCanShareLook] = useState<boolean>(false);
+  const [isSharingLook, setIsSharingLook] = useState<boolean>(false);
+  useEffect(() => {
+    setCanShareLook(lookShareSupported());
+  }, []);
 
   // Custom selection, Quick Barber Modifiers & Extras state
   const [selectedHairId, setSelectedHairId] = useState<string>(HAIRCUT_STYLES[0].id);
@@ -374,15 +400,33 @@ export function AIStylist({
   const handleDownloadLook = () => {
     const imgToDownload = activeGeneratedImage || image;
     if (!imgToDownload) return;
-    const link = document.createElement('a');
-    const cleanName = getStyleName(currentStyleForRecipe)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-');
-    link.href = imgToDownload;
-    link.download = `seubast-look-${cleanName}-${perspective}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    // Descarga local como JPEG con nombre look-<estilo>.jpg (lib/shareLook).
+    // Si la conversión fallara, respaldo con el enlace directo de siempre.
+    void downloadLookImage(imgToDownload, getStyleName(currentStyleForRecipe)).catch(() => {
+      const link = document.createElement('a');
+      link.href = imgToDownload;
+      link.download = `look-${currentStyleForRecipe || 'personalizado'}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    });
+  };
+
+  // Compartir SOLO la imagen del look (la tarjeta comparativa tiene su
+  // propio botón). Todo local: la imagen no sale a ningún servidor,
+  // la entrega la hoja de compartir del sistema operativo.
+  const handleShareLook = async () => {
+    if (!activeGeneratedImage || isSharingLook) return;
+    setIsSharingLook(true);
+    try {
+      await shareLookImage(
+        activeGeneratedImage,
+        getStyleName(currentStyleForRecipe),
+        `Mi nuevo look · ${brand.shopName || 'SEUBAST'}`
+      );
+    } finally {
+      setIsSharingLook(false);
+    }
   };
 
   // Compress data URL images to JPEG so both originalImage + generatedImage always fit safely under Firestore's 1 MiB document limit
@@ -1038,7 +1082,6 @@ export function AIStylist({
     setShowTryOn(true);
     setCompareMode('slider');
     setActivePanelTab('pro');
-    sliderPosRef.current = 50;
   };
 
   useEffect(() => {
@@ -1101,23 +1144,6 @@ export function AIStylist({
     startCamera(true);
     return () => stopCamera();
   }, []);
-
-  // Zero-lag direct DOM manipulation for the Before/After Curtain (120fps, no React re-renders on move)
-  const updateSliderFromClientX = (clientX: number) => {
-    if (!mirrorContainerRef.current) return;
-    const rect = mirrorContainerRef.current.getBoundingClientRect();
-    if (!rect.width) return;
-    const relX = clientX - rect.left;
-    const pct = Math.max(2, Math.min(98, (relX / rect.width) * 100));
-    sliderPosRef.current = pct;
-
-    if (sliderOverlayRef.current) {
-      sliderOverlayRef.current.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
-    }
-    if (sliderHandleRef.current) {
-      sliderHandleRef.current.style.left = `${pct}%`;
-    }
-  };
 
   // Helper to normalize any photo/video frame to an exact 3:4 portrait (max 960x1280)
   // so the mirror viewport, input photo, and AI output align pixel-for-pixel.
@@ -1464,7 +1490,6 @@ export function AIStylist({
       // Solo la generación más reciente mueve el espejo; una anterior
       // que termine tarde guarda su resultado sin robar la pantalla.
       if (seq === tryOnSeqRef.current) {
-        sliderPosRef.current = 50;
         setSelectedOverlay(finalStyleId);
         setViewMode('single');
       }
@@ -1736,71 +1761,25 @@ export function AIStylist({
                             >
                               <Download size={14} />
                             </button>
+
+                            {canShareLook && (
+                              <button
+                                onClick={handleShareLook}
+                                disabled={isSharingLook}
+                                className="bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface p-1.5 rounded-lg border border-outline-variant/25 transition-all disabled:opacity-50"
+                                title="Compartir este look"
+                              >
+                                {isSharingLook ? <Loader2 size={14} className="animate-spin" /> : <Share size={14} />}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
 
                       {/* 100% UNOBSTRUCTED 3:4 PHOTO VIEWPORT */}
-                      <div
-                        ref={mirrorContainerRef}
-                        className="relative w-full aspect-[3/4] max-h-[680px] bg-black overflow-hidden"
-                      >
+                      <div className="relative w-full aspect-[3/4] max-h-[680px] bg-black overflow-hidden">
                         {image && showTryOn && activeGeneratedImage && compareMode === 'slider' && !showOriginal ? (
-                          <div
-                            className="relative w-full h-full cursor-ew-resize touch-none select-none"
-                            onPointerDown={(e) => {
-                              isDraggingSliderRef.current = true;
-                              e.currentTarget.setPointerCapture(e.pointerId);
-                              updateSliderFromClientX(e.clientX);
-                            }}
-                            onPointerMove={(e) => {
-                              if (isDraggingSliderRef.current) {
-                                updateSliderFromClientX(e.clientX);
-                              }
-                            }}
-                            onPointerUp={(e) => {
-                              isDraggingSliderRef.current = false;
-                              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                                e.currentTarget.releasePointerCapture(e.pointerId);
-                              }
-                            }}
-                            onPointerCancel={() => {
-                              isDraggingSliderRef.current = false;
-                            }}
-                          >
-                            <img
-                              src={image}
-                              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
-                              alt="Tu Foto Original"
-                              draggable={false}
-                            />
-                            <img
-                              ref={sliderOverlayRef}
-                              src={activeGeneratedImage}
-                              style={{ clipPath: `inset(0 ${100 - sliderPosRef.current}% 0 0)` }}
-                              className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none will-change-[clip-path]"
-                              alt="Nuevo Look IA"
-                              draggable={false}
-                            />
-
-                            {/* Discreet labels at the very bottom corners (over shirt/shoulders — never covering hair or face) */}
-                            <div className="absolute bottom-2.5 left-3 bg-black/65 backdrop-blur-sm text-primary px-2 py-0.5 rounded text-[10px] font-label uppercase tracking-wider font-bold pointer-events-none">
-                              Nuevo Look
-                            </div>
-                            <div className="absolute bottom-2.5 right-3 bg-black/65 backdrop-blur-sm text-white/90 px-2 py-0.5 rounded text-[10px] font-label uppercase tracking-wider font-bold pointer-events-none">
-                              Tu Foto
-                            </div>
-
-                            <div
-                              ref={sliderHandleRef}
-                              style={{ left: `${sliderPosRef.current}%` }}
-                              className="absolute inset-y-0 w-0.5 bg-primary shadow-[0_0_12px_rgba(233,193,118,0.9)] pointer-events-none z-20 will-change-[left]"
-                            >
-                              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center shadow-xl border-2 border-black">
-                                <Columns size={16} />
-                              </div>
-                            </div>
-                          </div>
+                          <BeforeAfter beforeSrc={image} afterSrc={activeGeneratedImage} />
                         ) : (
                           <img
                             src={
@@ -2070,16 +2049,35 @@ export function AIStylist({
 
                   {/* Loading Overlay */}
                   {(isAnalyzing || isGeneratingTryOn) && (
-                    <div className="absolute inset-0 bg-black/75 backdrop-blur-sm flex flex-col items-center justify-center text-center p-8 z-40">
-                      <Loader2 size={44} className="text-primary animate-spin mb-5" />
-                      <h3 className="serif-display text-2xl text-white mb-2">
-                        {isAnalyzing ? 'Analizando Estructura Facial...' : `Esculpiendo ${getStyleName(generatingStyleId || activeStyleKey)}...`}
-                      </h3>
-                      <p className="text-white/70 text-sm max-w-md">
-                        {isAnalyzing
-                          ? 'Estudiando proporciones de mandíbula, frente y densidad capilar para recomendarte tus 3 cortes ideales.'
-                          : 'Aplicando el estilo sobre tu rostro respetando tus facciones e iluminación original.'}
-                      </p>
+                    <div className="absolute inset-0 bg-black/75 backdrop-blur-sm overflow-hidden flex flex-col items-center justify-center text-center p-8 z-40">
+                      {/* Mientras se genera un look (ni caché ni pre-generación),
+                          la foto del cliente queda de fondo con un barrido de
+                          brillo animado: se ve que «algo se está creando». */}
+                      {isGeneratingTryOn && !isAnalyzing && image && (
+                        <>
+                          <img
+                            src={image}
+                            alt=""
+                            aria-hidden="true"
+                            className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none"
+                            draggable={false}
+                          />
+                          <div className="tryon-shine" aria-hidden="true" />
+                        </>
+                      )}
+                      <div className="relative z-10 flex flex-col items-center">
+                        <Loader2 size={44} className="text-primary animate-spin mb-5" />
+                        <h3 className="serif-display text-2xl text-white mb-2">
+                          {isAnalyzing ? 'Analizando Estructura Facial...' : `Esculpiendo ${getStyleName(generatingStyleId || activeStyleKey)}...`}
+                        </h3>
+                        {isAnalyzing ? (
+                          <p className="text-white/70 text-sm max-w-md">
+                            Estudiando proporciones de mandíbula, frente y densidad capilar para recomendarte tus 3 cortes ideales.
+                          </p>
+                        ) : (
+                          <TryOnPhases />
+                        )}
+                      </div>
                     </div>
                   )}
 
