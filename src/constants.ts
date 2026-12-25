@@ -405,7 +405,7 @@ export const HAIRCUT_STYLES: StyleOption[] = [
   {
     id: 'burst-fade',
     name: 'Burst Fade / Mohicano Corto',
-    description: 'Inspirado en los futbolistas de Madrid: degradado circular alrededor de la oreja manteniendo una cresta ancha texturizada hasta la nuca.',
+    description: 'Degradado circular alrededor de la oreja manteniendo una cresta ancha texturizada hasta la nuca. Acabado deportivo y marcado, de los más pedidos por jóvenes en Madrid.',
     aiPrompt: 'Apply a modern Burst Fade Faux-Hawk (short wide mohawk) haircut. Semi-circular skin fade curving strictly around the ear, leaving a wide textured strip of short-medium hair running from the front crown down the back of the nape.',
     duration: 45,
     price: 17.90,
