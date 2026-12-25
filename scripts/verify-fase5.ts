@@ -54,7 +54,7 @@ check('origen con HTML → null', sanitizeOrigen('<script>'), null);
 // --- Registro de presets y ruta canónica ---
 check('preset salamanca existe', findBrandPresetBySlug('salamanca')?.config.shopName, 'SALAMANCA CLUB');
 check('preset inexistente → undefined', findBrandPresetBySlug('no-existe'), undefined);
-check('hay 4 presets con slug', BRAND_PRESETS.map((p) => p.slug), ['seubast', 'salamanca', 'malasana', 'chamberi']);
+check('hay 10 presets con slug', BRAND_PRESETS.map((p) => p.slug), ['seubast', 'salamanca', 'malasana', 'chamberi', 'gracia', 'ruzafa', 'triana', 'bilbao', 'zaragoza', 'lavapies']);
 
 const salamanca = findBrandPresetBySlug('salamanca')!.config;
 check(

@@ -158,6 +158,147 @@ export const BRAND_PRESETS: BrandPreset[] = [
       catalog: CATALOG_PACKS.unisex.catalog,
     },
   },
+  {
+    slug: 'gracia',
+    label: 'Gràcia Barber Co. (Barcelona)',
+    config: {
+      shopName: 'GRÀCIA BARBER CO.',
+      shopSubtitle: 'Barberia i Tendències · Gràcia',
+      shopDistrict: 'Gràcia · Barcelona',
+      shopAddress: 'Carrer de Verdi, 32 · 08012 Barcelona',
+      shopWhatsapp: '+34 611 000 001',
+      shopLogoUrl: null,
+      // Barrio de público mixto y de tendencias: pack unisex, sin propios.
+      catalog: CATALOG_PACKS.unisex.catalog,
+    },
+  },
+  {
+    slug: 'ruzafa',
+    label: 'Ruzafa Fade Lab (Valencia)',
+    config: {
+      shopName: 'RUZAFA FADE LAB',
+      shopSubtitle: 'Fade Studio & Urban Grooming',
+      shopDistrict: 'Ruzafa · Valencia',
+      shopAddress: 'Calle de Sueca, 21 · 46006 Valencia',
+      shopWhatsapp: '+34 611 000 002',
+      shopLogoUrl: null,
+      // Estudio de degradados en el barrio de moda: pack urbana, sin propios.
+      catalog: CATALOG_PACKS.urbana.catalog,
+    },
+  },
+  {
+    slug: 'triana',
+    label: 'Triana Clásica (Sevilla)',
+    config: {
+      shopName: 'TRIANA CLÁSICA',
+      shopSubtitle: 'Barbería Clásica de Barrio',
+      shopDistrict: 'Triana · Sevilla',
+      shopAddress: 'Calle Betis, 14 · 41010 Sevilla',
+      shopWhatsapp: '+34 611 000 003',
+      shopLogoUrl: null,
+      // Barbería de toda la vida a orillas del Guadalquivir: pack clasica.
+      catalog: CATALOG_PACKS.clasica.catalog,
+    },
+  },
+  {
+    slug: 'bilbao',
+    label: 'Zazpi Kaleak (Bilbao)',
+    config: {
+      shopName: 'ZAZPI KALEAK',
+      shopSubtitle: 'Barbería del Casco Viejo',
+      shopDistrict: 'Casco Viejo · Bilbao',
+      shopAddress: 'Somera Kalea, 8 · 48005 Bilbao',
+      shopWhatsapp: '+34 611 000 004',
+      shopLogoUrl: null,
+      // Pack clasica más dos firmas de la casa (un corte y una barba).
+      catalog: {
+        ...CATALOG_PACKS.clasica.catalog,
+        customStyles: [
+          {
+            id: 'corte-somera',
+            name: 'Corte Somera',
+            category: 'hair',
+            imageUrl: 'https://images.unsplash.com/photo-1503951914875-452162b0f3f1',
+            description: 'Degradado medio con textura natural arriba, el corte de la casa en el Casco Viejo.',
+            price: 19,
+            duration: 45,
+          },
+          {
+            id: 'barba-del-nervion',
+            name: 'Barba del Nervión',
+            category: 'beard',
+            imageUrl: 'https://images.unsplash.com/photo-1599351431202-1e0f0137899a',
+            description: 'Barba cuidada de longitud media, perfilada a navaja con acabado natural.',
+            price: 14,
+            duration: 30,
+          },
+        ],
+      },
+    },
+  },
+  {
+    slug: 'zaragoza',
+    label: 'Ebro Cuts (Zaragoza)',
+    config: {
+      shopName: 'EBRO CUTS',
+      shopSubtitle: 'Urban Cuts & Fade Studio',
+      shopDistrict: 'Centro · Zaragoza',
+      shopAddress: 'Calle de Alfonso I, 17 · 50003 Zaragoza',
+      shopWhatsapp: '+34 611 000 005',
+      shopLogoUrl: null,
+      // Pack urbana más dos firmas de la casa (un corte y un combinado).
+      catalog: {
+        ...CATALOG_PACKS.urbana.catalog,
+        customStyles: [
+          {
+            id: 'crop-del-ebro',
+            name: 'Crop del Ebro',
+            category: 'hair',
+            imageUrl: 'https://images.unsplash.com/photo-1585747860715-2ba37e788b70',
+            description: 'Crop texturizado con flequillo corto y degradado limpio, el favorito del estudio.',
+            price: 17,
+            duration: 40,
+          },
+          {
+            id: 'look-pilar',
+            name: 'Look Pilar',
+            category: 'combined',
+            imageUrl: 'https://images.unsplash.com/photo-1622286342621-4bd786c2447c',
+            description: 'Look completo de la casa: crop texturizado con barba arreglada y perfilada.',
+            price: 26,
+            duration: 60,
+          },
+        ],
+      },
+    },
+  },
+  {
+    slug: 'lavapies',
+    label: 'Lavapiés Studio (Madrid)',
+    config: {
+      shopName: 'LAVAPIÉS STUDIO',
+      shopSubtitle: 'Estudio Unisex de Tendencias',
+      shopDistrict: 'Lavapiés · Madrid',
+      shopAddress: 'Calle de Argumosa, 11 · 28012 Madrid',
+      shopWhatsapp: '+34 611 000 006',
+      shopLogoUrl: null,
+      // Pack unisex más la firma fluida de la casa.
+      catalog: {
+        ...CATALOG_PACKS.unisex.catalog,
+        customStyles: [
+          {
+            id: 'flow-lavapies',
+            name: 'Flow Lavapiés',
+            category: 'hair',
+            imageUrl: 'https://images.unsplash.com/photo-1621605815971-fbc98d665033',
+            description: 'Melena fluida con movimiento natural y puntas texturizadas, estilo propio del estudio.',
+            price: 18,
+            duration: 45,
+          },
+        ],
+      },
+    },
+  },
 ];
 
 // Compatibilidad: el modal B2B consume esta forma { label, config }.
