@@ -100,10 +100,17 @@ check(
   }
 );
 
-// --- Catálogo por barbería (campo preparado para la Fase 8) ---
-// Los presets no definen `catalog`: significa «catálogo por defecto
-// completo» (HAIRCUT_STYLES, BEARD_STYLES y COMBINED_STYLES de constants).
-check('preset sin catalog = catálogo por defecto', findBrandPresetBySlug('salamanca')?.config.catalog, undefined);
+// --- Catálogo por barbería ---
+// Desde la Fase 8 los presets de ejemplo llevan su pack de catálogo (ver
+// scripts/verify-fase8.ts); el preset original (seubast) sigue sin
+// `catalog`, que significa «catálogo por defecto completo»
+// (HAIRCUT_STYLES, BEARD_STYLES y COMBINED_STYLES de constants).
+check('preset seubast sin catalog = catálogo por defecto', findBrandPresetBySlug('seubast')?.config.catalog, undefined);
+check(
+  'salamanca lleva el pack clasica de la Fase 8',
+  findBrandPresetBySlug('salamanca')?.config.catalog?.haircutIds,
+  ['classic', 'side-part', 'pompadour', 'slick-back', 'taper-fade', 'quiff']
+);
 check(
   'un preset con catalog propio seguiría resolviendo su slug',
   buildBrandUrl(

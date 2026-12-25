@@ -5,21 +5,81 @@
 // (ver scripts/verify-fase5.ts). `brandStore.ts` lo consume y re-exporta
 // los tipos y presets para no romper los imports existentes.
 
-// Catálogo de estilos propio de cada barbería (preparado para la Fase 8).
+// Catálogo de estilos propio de cada barbería (Fase 8: ya se consume).
 // Los ids referencian las constantes globales de src/constants.ts:
 // haircutIds → HAIRCUT_STYLES, beardIds → BEARD_STYLES,
 // combinedIds → COMBINED_STYLES (p. ej. 'taper-fade', 'beard-short',
 // 'look-urban-taper').
 // Semántica: si `catalog` falta, o falta un grupo dentro de él, ese grupo
 // usa el catálogo por defecto completo (todas las constantes actuales).
-// En esta fase ningún componente lo consume todavía: AIStylist y
-// BookingModal siguen usando las constantes globales tal cual. El campo
-// solo se define aquí, en el registro, y NO se acepta por URL.
+// El catálogo se define aquí, en el registro, y NO se acepta por URL.
+// La resolución a listas de estilos vive en src/lib/catalog.ts
+// (resolveBrandCatalog), que es lo que consumen AIStylist, BookingModal
+// y Styles.
+
+// Estilo propio de la barbería: un corte suyo que no está en la biblioteca
+// común. La `imageUrl` es la foto que la barbería ya publica (p. ej. en su
+// Instagram); al resolverse el catálogo se sanea con el mismo criterio que
+// los logos (solo http/https) y el estilo se fusiona en la lista de su
+// categoría, así se muestra en el catálogo y se puede elegir para reservar.
+// El try-on lo trata como un estilo más a través de su prompt de texto
+// (nombre + descripción); la imagen remota no se envía como foto de
+// referencia a la IA (ver nota en catalog.ts).
+export interface CustomBrandStyle {
+  id: string;
+  name: string;
+  category: 'hair' | 'beard' | 'combined';
+  imageUrl: string;
+  description?: string;
+  price?: number;
+  duration?: number;
+}
+
 export interface BrandCatalog {
   haircutIds?: string[];
   beardIds?: string[];
   combinedIds?: string[];
+  customStyles?: CustomBrandStyle[];
 }
+
+// ---------------------------------------------------------------------------
+// Packs de catálogo por tipo de local (Fase 8).
+//
+// Son el mecanismo del «catálogo generado»: las barberías no tienen un
+// catálogo hecho, así que una barbería nueva arranca el día uno con un
+// pack entero que encaja con su posicionamiento, y solo tiene que validar
+// («esto sí, esto no»). Cada pack es una selección de ids REALES de
+// src/constants.ts (verificado en scripts/verify-fase8.ts).
+// ---------------------------------------------------------------------------
+
+export type CatalogPackId = 'clasica' | 'urbana' | 'unisex';
+
+export const CATALOG_PACKS: Record<CatalogPackId, { label: string; catalog: BrandCatalog }> = {
+  clasica: {
+    label: 'Barbería clásica',
+    catalog: {
+      haircutIds: ['classic', 'side-part', 'pompadour', 'slick-back', 'taper-fade', 'quiff'],
+      beardIds: ['beard-short', 'beard-boxed', 'beard-corporate', 'beard-clean-shave', 'beard-goatee'],
+      combinedIds: ['look-classic-clean', 'look-executive'],
+    },
+  },
+  urbana: {
+    label: 'Urbana · degradados',
+    catalog: {
+      haircutIds: ['taper-fade', 'fade', 'crop', 'drop-fade', 'burst-fade', 'mullet', 'buzz', 'textured-fringe'],
+      beardIds: ['beard-short', 'beard-chevron', 'beard-balbo', 'beard-vandyke'],
+      combinedIds: ['look-urban-taper', 'look-malasana-crop'],
+    },
+  },
+  unisex: {
+    label: 'Unisex · tendencias',
+    catalog: {
+      haircutIds: ['crop', 'textured-fringe', 'flow', 'quiff', 'classic', 'taper-fade'],
+      beardIds: ['beard-clean-shave', 'beard-short'],
+      combinedIds: ['look-executive', 'look-classic-clean'],
+    },
+  },
+};
 
 export interface BrandConfig {
   shopName: string;
@@ -31,6 +91,8 @@ export interface BrandConfig {
   catalog?: BrandCatalog;
 }
 
+// La marca por defecto (SEUBAST) no define `catalog` a propósito: es la
+// demo original y muestra la biblioteca completa de estilos.
 export const DEFAULT_BRAND: BrandConfig = {
   shopName: 'SEUBAST',
   shopSubtitle: 'Barbería Selecta · Madrid',
@@ -63,6 +125,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopAddress: 'C. de Claudio Coello, 48 · 28001 Madrid',
       shopWhatsapp: '+34 611 000 000',
       shopLogoUrl: null,
+      // Alta barbería de barrio premium: pack clásica.
+      catalog: CATALOG_PACKS.clasica.catalog,
     },
   },
   {
@@ -75,6 +139,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopAddress: 'C. del Pez, 24 · 28004 Madrid',
       shopWhatsapp: '+34 611 000 000',
       shopLogoUrl: null,
+      // Estudio urbano de degradados: pack urbana.
+      catalog: CATALOG_PACKS.urbana.catalog,
     },
   },
   {
@@ -87,6 +153,9 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopAddress: 'C. de Ponzano, 52 · 28003 Madrid',
       shopWhatsapp: '+34 611 000 000',
       shopLogoUrl: null,
+      // «Clásica y Tendencias» en una calle de público mixto como Ponzano:
+      // pack unisex/tendencias (sin barbas largas, foco en corte y flow).
+      catalog: CATALOG_PACKS.unisex.catalog,
     },
   },
 ];

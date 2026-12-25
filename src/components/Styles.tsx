@@ -1,9 +1,14 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { HAIRCUT_STYLES, BEARD_STYLES, COMBINED_STYLES } from '../constants';
+import { useBrandStore } from '../lib/brandStore';
+import { resolveBrandCatalog } from '../lib/catalog';
 import { Clock, ChevronDown, ChevronUp } from 'lucide-react';
 
 export function Styles() {
+  // Catálogo de la marca activa (Fase 8): solo se enseñan los estilos que
+  // esta barbería ofrece (o la biblioteca completa si no define catálogo).
+  const brand = useBrandStore();
+  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES } = resolveBrandCatalog(brand);
   const [activeCategory, setActiveCategory] = useState<'hair' | 'beard' | 'both'>('hair');
   const [isExpanded, setIsExpanded] = useState(false);
   
