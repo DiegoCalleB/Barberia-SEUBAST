@@ -28,6 +28,12 @@
 //   dominio (fresha.com → «Reservar en Fresha», booksy → «Reservar
 //   en Booksy», otro → «Reservar tu cita»); restablecer borra la
 //   clave; y ninguna marca demo trae el enlace relleno.
+// - El tema por barbería (src/lib/brandTheme.ts + el campo theme de
+//   brandOverrides): saneado estricto del acento (#RRGGBB) y del
+//   ambiente (lista blanca), resolución configuración → override
+//   campo a campo, null sin tema (= diseño de siempre, sin
+//   variables), variables CSS derivadas del acento y los temas demo
+//   repartidos en los tres ambientes con seubast sin tema.
 // - El cableado, por lectura de fuentes: ruta perezosa del panel en
 //   App (y el panel FUERA del sitemap), consumo de overrides en
 //   espejo/reserva/banda, incremento del contador en AIStylist y uso
@@ -37,7 +43,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { BRAND_PRESETS, findBrandPresetBySlug } from '../src/lib/brands';
+import { BRAND_PRESETS, DEFAULT_BRAND, findBrandPresetBySlug } from '../src/lib/brands';
 import {
   bookingButtonLabel,
   brandOverridesKey,
@@ -46,6 +52,17 @@ import {
   resolveBookingUrl,
   writeBrandOverrides,
 } from '../src/lib/brandOverrides';
+import {
+  ACCENT_PALETTE,
+  AMBIENCE_META,
+  brandThemeCssVars,
+  brandThemeStyleText,
+  effectiveAccent,
+  resolveBrandTheme,
+  sanitizeAccentColor,
+  sanitizeAmbience,
+  sanitizeBrandTheme,
+} from '../src/lib/brandTheme';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import { catalogEntries } from '../src/lib/stylePages';
 import {
@@ -441,6 +458,179 @@ check(
 );
 
 // ===========================================================================
+// Tema por barbería (color + ambiente): tokens sobre la estructura
+// compartida, override del panel en el MISMO brandOverrides
+// ===========================================================================
+
+// Saneado del acento: solo #RRGGBB exacto; todo lo demás se descarta.
+check('un #RRGGBB vale', sanitizeAccentColor('#C9A227'), '#C9A227');
+check('un #rrggbb se normaliza a mayúsculas', sanitizeAccentColor('#c9a227'), '#C9A227');
+check('sin almohadilla no vale', sanitizeAccentColor('C9A227'), null);
+check('un #RGB corto no vale', sanitizeAccentColor('#C92'), null);
+check('un #RRGGBBAA no vale', sanitizeAccentColor('#C9A227FF'), null);
+check('letras fuera de hex no valen', sanitizeAccentColor('#GGGGGG'), null);
+check('un nombre de color no vale', sanitizeAccentColor('gold'), null);
+check('un rgb() no vale', sanitizeAccentColor('rgb(201,162,39)'), null);
+check('un no-string no vale', sanitizeAccentColor(123456), null);
+
+// Lista blanca de ambientes.
+check('ambiente de la lista vale', sanitizeAmbience('urbano'), 'urbano');
+check('ambiente fuera de la lista se descarta', sanitizeAmbience('neon'), null);
+check('ambiente vacío se descarta', sanitizeAmbience(''), null);
+
+// El saneado de tema descarta campo a campo.
+check(
+  'el tema se sanea campo a campo',
+  sanitizeBrandTheme({ accent: '#c0392b', ambience: 'clasico' }),
+  { accent: '#C0392B', ambience: 'clasico' }
+);
+check(
+  'un tema todo inválido queda vacío',
+  sanitizeBrandTheme({ accent: 'red', ambience: 'fluo' }),
+  {}
+);
+check('un no-objeto no es tema', sanitizeBrandTheme('urbano'), {});
+
+// Sin tema en la configuración ni en el panel → null → la superficie
+// se renderiza EXACTAMENTE como siempre (sin variables extra). La
+// marca por defecto no define tema a propósito.
+check('la marca por defecto no tiene tema', resolveBrandTheme(DEFAULT_BRAND), null);
+check('sin tema no hay variables que escribir', brandThemeCssVars(null), null);
+check('sin tema no hay texto de estilo', brandThemeStyleText(null), null);
+check('sin tema no hay acento efectivo', effectiveAccent(null), null);
+
+// Resolución: la configuración manda sin override; el override gana
+// campo a campo (puede cambiar solo el color y heredar el ambiente).
+check(
+  'la configuración manda si no hay override',
+  resolveBrandTheme(salamanca.config),
+  { ambience: 'clasico', accent: '#C9A227' }
+);
+check(
+  'el override gana solo en el campo que trae',
+  resolveBrandTheme(salamanca.config, { accent: '#2F6690' }),
+  { ambience: 'clasico', accent: '#2F6690' }
+);
+check(
+  'el override puede poner tema a una marca sin tema',
+  resolveBrandTheme(DEFAULT_BRAND, { ambience: 'minimal' }),
+  { ambience: 'minimal' }
+);
+check(
+  'un override inválido no crea tema de la nada',
+  resolveBrandTheme(DEFAULT_BRAND, { accent: 'red' as never }),
+  null
+);
+
+// Acento efectivo: el propio, o el del ambiente si solo hay ambiente.
+check('el acento propio manda', effectiveAccent({ accent: '#386641', ambience: 'urbano' }), '#386641');
+check(
+  'solo ambiente → su acento por defecto',
+  effectiveAccent({ ambience: 'urbano' }),
+  AMBIENCE_META.urbano.defaultAccent
+);
+
+// Variables CSS: el primario y sus derivados salen del acento, y la
+// tinta se lee encima (oscura sobre dorados, blanca sobre rojos).
+const goldVars = brandThemeCssVars({ accent: '#C9A227', ambience: 'clasico' })!;
+check('la variable del primario es el acento', goldVars['--color-primary'], '#C9A227');
+check('sobre el oro la tinta es oscura', goldVars['--color-on-primary'], '#2A1F05');
+checkTrue(
+  'el contenedor es un derivado más oscuro del acento',
+  goldVars['--color-primary-container'] !== '#C9A227' &&
+    goldVars['--color-primary-container'].startsWith('#')
+);
+check('el clásico tiñe los titulares de serif', goldVars['--font-headline'], '"Noto Serif", serif');
+const redVars = brandThemeCssVars({ accent: '#C0392B', ambience: 'urbano' })!;
+check('sobre el rojo la tinta es blanca', redVars['--color-on-primary'], '#FFFFFF');
+check('el urbano tiñe los titulares de sans', redVars['--font-headline'], '"Manrope", sans-serif');
+checkTrue(
+  'el texto de estilo lleva las variables en línea',
+  (brandThemeStyleText({ accent: '#C9A227' }) ?? '').includes('--color-primary:#C9A227')
+);
+checkTrue(
+  'la paleta curada son 8 hex válidos',
+  ACCENT_PALETTE.length === 8 &&
+    ACCENT_PALETTE.every((swatch) => sanitizeAccentColor(swatch.hex) === swatch.hex)
+);
+
+// Las marcas demo enseñan la variedad: tres ambientes repartidos y
+// la de siempre (seubast) sin tema.
+const bySlug = (slug: string) => findBrandPresetBySlug(slug)!;
+check('salamanca es clásica', bySlug('salamanca').config.theme?.ambience, 'clasico');
+check('malasana es urbana', bySlug('malasana').config.theme?.ambience, 'urbano');
+check('chamberi es minimal', bySlug('chamberi').config.theme?.ambience, 'minimal');
+check('seubast sigue sin tema', bySlug('seubast').config.theme, undefined);
+checkTrue(
+  'los tres ambientes están repartidos en las demo',
+  ['clasico', 'urbano', 'minimal'].every((ambience) =>
+    BRAND_PRESETS.some((preset) => preset.config.theme?.ambience === ambience)
+  )
+);
+// Comparación insensible al orden de claves (el saneado construye
+// el objeto en su propio orden; lo que se verifica es la identidad
+// de campos y valores).
+const stable = (value: unknown): string =>
+  JSON.stringify(value, (_key, val: unknown) =>
+    val && typeof val === 'object' && !Array.isArray(val)
+      ? Object.fromEntries(
+          Object.entries(val as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
+        )
+      : val
+  );
+checkTrue(
+  'todo tema del registro pasa su propio saneado tal cual',
+  BRAND_PRESETS.every(
+    (preset) => stable(sanitizeBrandTheme(preset.config.theme)) === stable(preset.config.theme ?? {})
+  )
+);
+
+// El tema vive en el MISMO override que el enlace: guardar uno
+// conserva el otro, y restablecer el tema no toca el enlace.
+const themeStorage = memoryStorage();
+writeBrandOverrides(themeStorage, 'salamanca', {
+  bookingUrl: 'https://www.fresha.com/es/a/ejemplo',
+  theme: { ambience: 'urbano', accent: '#2F6690' },
+});
+const savedTheme = readBrandOverrides(themeStorage, 'salamanca');
+checkTrue(
+  'el tema se guarda y se relee en el override',
+  stable(savedTheme.theme) === stable({ ambience: 'urbano', accent: '#2F6690' }),
+  savedTheme.theme
+);
+check(
+  'el enlace convive con el tema en la misma clave',
+  savedTheme.bookingUrl,
+  'https://www.fresha.com/es/a/ejemplo'
+);
+check(
+  'el tema guardado gana a la configuración de Salamanca',
+  resolveBrandTheme(salamanca.config, savedTheme.theme),
+  { ambience: 'urbano', accent: '#2F6690' }
+);
+writeBrandOverrides(themeStorage, 'salamanca', {
+  bookingUrl: 'https://www.fresha.com/es/a/ejemplo',
+});
+check(
+  'guardar sin tema (restablecer) conserva el enlace',
+  readBrandOverrides(themeStorage, 'salamanca').bookingUrl,
+  'https://www.fresha.com/es/a/ejemplo'
+);
+check(
+  'tras restablecer el tema manda la configuración otra vez',
+  resolveBrandTheme(salamanca.config, readBrandOverrides(themeStorage, 'salamanca').theme),
+  { ambience: 'clasico', accent: '#C9A227' }
+);
+writeBrandOverrides(themeStorage, 'bilbao', {
+  theme: { accent: 'no-es-un-hex', ambience: 'espacial' } as never,
+});
+check(
+  'un tema imposible no se guarda',
+  readBrandOverrides(themeStorage, 'bilbao').theme,
+  undefined
+);
+
+// ===========================================================================
 // Cableado (lectura de fuentes)
 // ===========================================================================
 
@@ -504,6 +694,39 @@ checkTrue(
 checkTrue(
   'la banda de espera aplica los overrides del barbero',
   source('src/components/WaitQueueBand.tsx').includes('applyCatalogOverrides')
+);
+
+// Tema por barbería: panel que lo elige, superficies que lo aplican
+// y prerender que lo pinta solo desde la configuración.
+checkTrue(
+  'el panel deja elegir color y ambiente',
+  panelSource.includes('Tu color y tu ambiente') && panelSource.includes('Guardar tema')
+);
+checkTrue(
+  'el panel avisa de que el tema oficial de las fichas lo ajusta el alta',
+  panelSource.includes('fichas públicas')
+);
+checkTrue(
+  'la portada de marca aplica el tema a la raíz',
+  appSource.includes('useBrandThemeRoot') && appSource.includes('resolveBrandTheme')
+);
+checkTrue(
+  'las fichas pintan su tema de configuración',
+  source('src/components/StylePages.tsx').includes('data-ambience') &&
+    source('src/components/StylePages.tsx').includes('resolveBrandTheme')
+);
+checkTrue(
+  'el embed aplica el tema de su barbería',
+  source('src/components/EmbedStylist.tsx').includes('resolveBrandTheme')
+);
+checkTrue(
+  'el prerender nace con el tema de configuración pintado',
+  source('scripts/prerender.ts').includes('brandThemeStyleText')
+);
+checkTrue(
+  'los ambientes tienen sus reglas en el CSS',
+  source('src/index.css').includes('[data-ambience="urbano"]') &&
+    source('src/index.css').includes('[data-ambience="minimal"]')
 );
 
 console.log(failures === 0 ? '\nTODO CORRECTO' : `\n${failures} FALLOS`);

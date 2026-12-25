@@ -1,5 +1,6 @@
-// Ajustes de marca que pone el barbero desde su panel: hoy, su enlace
-// de reservas propio (Fresha, Booksy o el sistema que ya use).
+// Ajustes de marca que pone el barbero desde su panel: su enlace
+// de reservas propio (Fresha, Booksy o el sistema que ya use) y su
+// tema visual (color de acento + ambiente, lib/brandTheme.ts).
 //
 // El producto NO compite con el sistema de reservas de la barbería:
 // la reserva aterriza en él. La marca puede traer `bookingUrl` en su
@@ -21,11 +22,17 @@
 // navegador en scripts/verify-fase9-barbero.ts. La lectura desde
 // React vive en useBrandOverrides.ts: una sola lectura por marca.
 
-import { sanitizeBookingUrl, type BrandConfig } from './brands';
+import { sanitizeBookingUrl, type BrandConfig, type BrandTheme } from './brands';
+import { sanitizeBrandTheme } from './brandTheme';
 import type { KeyValueStorage } from './waitQueue';
 
 export interface BrandOverride {
   bookingUrl?: string;
+  // Tema que el barbero se probó en su panel: gana campo a campo al
+  // de la configuración en SU espejo y SU reserva de este aparato
+  // (resolveBrandTheme). Las fichas públicas no lo ven: enseñan el
+  // tema de configuración, como enseñan el catálogo sin overrides.
+  theme?: BrandTheme;
 }
 
 export type BrandOverrides = BrandOverride;
@@ -40,6 +47,8 @@ export function sanitizeBrandOverrides(raw: unknown): BrandOverrides {
   const clean: BrandOverrides = {};
   const bookingUrl = sanitizeBookingUrl(candidate.bookingUrl);
   if (bookingUrl) clean.bookingUrl = bookingUrl;
+  const theme = sanitizeBrandTheme(candidate.theme);
+  if (theme.accent !== undefined || theme.ambience !== undefined) clean.theme = theme;
   return clean;
 }
 

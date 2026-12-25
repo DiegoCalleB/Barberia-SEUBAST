@@ -29,6 +29,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND_PRESETS, findBrandPresetBySlug } from '../src/lib/brands';
+import { brandThemeCssVars, resolveBrandTheme } from '../src/lib/brandTheme';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import {
   FOR_BARBERSHOPS_COMPAT_HEADING,
@@ -120,10 +121,24 @@ function buildExpectedContent(): Map<string, string[]> {
   for (const preset of BRAND_PRESETS) {
     const brand = preset.config;
     const entries = catalogEntries(resolveBrandCatalog(brand));
-    expected.set(`/b/${preset.slug}`, [esc(brand.shopName), esc(brand.shopAddress)]);
-    expected.set(`/b/${preset.slug}/estilos`, [esc(`Estilos de ${brand.shopName}`)]);
+    // El tema de CONFIGURACIÓN de la marca nace pintado en el HTML
+    // de sus páginas públicas (como su catálogo, sin overrides): el
+    // ambiente como atributo y su acento como variable en línea.
+    const theme = resolveBrandTheme(brand);
+    const themeNeedles = theme
+      ? [
+          ...(theme.ambience ? [`data-ambience="${theme.ambience}"`] : []),
+          `--color-primary:${brandThemeCssVars(theme)!['--color-primary']}`,
+        ]
+      : [];
+    expected.set(`/b/${preset.slug}`, [esc(brand.shopName), esc(brand.shopAddress), ...themeNeedles]);
+    expected.set(`/b/${preset.slug}/estilos`, [esc(`Estilos de ${brand.shopName}`), ...themeNeedles]);
     for (const entry of entries) {
-      expected.set(brandStylePath(preset.slug, entry.id), [esc(entry.name), esc(brand.shopName)]);
+      expected.set(brandStylePath(preset.slug, entry.id), [
+        esc(entry.name),
+        esc(brand.shopName),
+        ...themeNeedles,
+      ]);
     }
   }
   expected.set(FOR_BARBERSHOPS_PATH, [esc(FOR_BARBERSHOPS_HEADLINE), esc(FOR_BARBERSHOPS_COMPAT_HEADING)]);
@@ -217,6 +232,20 @@ async function main(): Promise<void> {
       }
     }
     ok(`${contentChecked} páginas prerenderizadas comprobadas por contenido`);
+
+    console.log('== Tema solo donde toca ==');
+    const homeServed = htmlByPath.get('/');
+    if (homeServed && homeServed.includes('data-ambience')) {
+      fail(`${SITE_ORIGIN}/`, 'la home global se sirve con un tema pintado y no debe llevar ninguno');
+    } else {
+      ok('la home global se sirve sin tema (sin data-ambience)');
+    }
+    const seubastServed = htmlByPath.get('/b/seubast');
+    if (seubastServed && seubastServed.includes('data-ambience')) {
+      fail(`${SITE_ORIGIN}/b/seubast`, 'la marca por defecto se sirve con tema y debe ir sin ninguno');
+    } else {
+      ok('la marca por defecto (seubast) se sirve sin tema');
+    }
 
     console.log('== Enlaces internos de las prerenderizadas ==');
     let linksChecked = 0;

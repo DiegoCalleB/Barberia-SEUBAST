@@ -22,6 +22,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrandPresetBySlug } from '../src/lib/brands';
+import { brandThemeCssVars, resolveBrandTheme } from '../src/lib/brandTheme';
 import { resolveBrandCatalog } from '../src/lib/catalog';
 import {
   FOR_BARBERSHOPS_COMPAT_HEADING,
@@ -224,6 +225,60 @@ check(
 check(
   'la landing no promete precio ni usa el nombre descartado',
   !!landingHtml && !landingHtml.includes('€') && !/navaja/i.test(landingHtml)
+);
+
+console.log('== Tema por barbería: pintado en el HTML desde la configuración ==');
+let themedHomesOk = true;
+let themedCount = 0;
+for (const homeUrl of groups.brandHomes) {
+  const path = homeUrl.replace(SITE_ORIGIN, '');
+  const slug = path.replace('/b/', '');
+  const preset = findBrandPresetBySlug(slug);
+  const html = readDistPage(path);
+  if (!preset || !html) {
+    themedHomesOk = false;
+    continue;
+  }
+  const theme = resolveBrandTheme(preset.config);
+  if (!theme) {
+    // Sin tema de configuración, la home sale sin un solo atributo
+    // extra: el diseño de siempre, byte a byte.
+    if (html.includes('data-ambience') || html.includes('--color-primary:')) {
+      themedHomesOk = false;
+      console.log(`    ✗ home sin tema con tokens pintados: ${path}`);
+    }
+    continue;
+  }
+  themedCount += 1;
+  const vars = brandThemeCssVars(theme)!;
+  const indexHtml = readDistPage(`${path}/estilos`);
+  const ambienceAttr = theme.ambience ? `data-ambience="${theme.ambience}"` : null;
+  const okHome =
+    (ambienceAttr === null || html.includes(ambienceAttr)) &&
+    html.includes(`--color-primary:${vars['--color-primary']}`);
+  const okIndex =
+    !!indexHtml &&
+    (ambienceAttr === null || indexHtml.includes(ambienceAttr)) &&
+    indexHtml.includes(`--color-primary:${vars['--color-primary']}`);
+  if (!okHome || !okIndex) {
+    themedHomesOk = false;
+    console.log(`    ✗ home o índice sin su tema: ${path} (home ${okHome}, índice ${okIndex})`);
+  }
+}
+check(`${themedCount} homes de marca (y sus índices) nacen con su tema pintado`, themedHomesOk);
+const malasanaHtml = readDistPage('/b/malasana') ?? '';
+const chamberiHtml = readDistPage('/b/chamberi') ?? '';
+check(
+  'dos marcas de ambientes distintos traen tokens distintos',
+  malasanaHtml.includes('data-ambience="urbano"') &&
+    chamberiHtml.includes('data-ambience="minimal"') &&
+    malasanaHtml.includes('--color-primary:#E4572E') &&
+    chamberiHtml.includes('--color-primary:#CFC9BE')
+);
+const globalFicha = readDistPage(stylePath(globalEntries[0].id)) ?? '';
+check(
+  'las fichas globales no llevan tema de nadie',
+  !globalFicha.includes('data-ambience') && !globalFicha.includes('--color-primary:')
 );
 
 console.log('== Lo que NO se prerenderiza ==');

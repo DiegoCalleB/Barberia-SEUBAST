@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeft, ArrowRight, Clock } from 'lucide-react';
-import { findBrandPresetBySlug } from '../lib/brands';
+import { findBrandPresetBySlug, type BrandTheme } from '../lib/brands';
+import { brandThemeCssVars, resolveBrandTheme } from '../lib/brandTheme';
 import { resolveBrandCatalog } from '../lib/catalog';
 import { usePageMeta } from '../lib/usePageMeta';
 import {
@@ -41,15 +42,27 @@ function PageShell({
   nav,
   children,
   footerText,
+  theme,
 }: {
   headerTitle: string;
   headerSubtitle: string;
   nav: { href: string; label: string }[];
   children: React.ReactNode;
   footerText: string;
+  // Tema de la barbería dueña de la página (solo las de marca lo
+  // pasan, y solo el de CONFIGURACIÓN: las fichas públicas no aplican
+  // los overrides del panel, como tampoco aplican los del catálogo).
+  // Sin tema, la cáscara sale sin variables ni atributos extra, igual
+  // que siempre — y el prerender pinta exactamente lo mismo.
+  theme?: BrandTheme | null;
 }) {
+  const themeVars = brandThemeCssVars(theme);
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div
+      className="min-h-screen bg-background flex flex-col"
+      data-ambience={theme?.ambience}
+      style={themeVars ? (themeVars as React.CSSProperties) : undefined}
+    >
       <header className="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-4">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
@@ -90,6 +103,7 @@ function FriendlyNotice({
   message,
   linkHref,
   linkLabel,
+  theme,
 }: {
   headerTitle: string;
   headerSubtitle: string;
@@ -99,9 +113,10 @@ function FriendlyNotice({
   message: string;
   linkHref: string;
   linkLabel: string;
+  theme?: BrandTheme | null;
 }) {
   return (
-    <PageShell headerTitle={headerTitle} headerSubtitle={headerSubtitle} nav={nav} footerText={footerText}>
+    <PageShell headerTitle={headerTitle} headerSubtitle={headerSubtitle} nav={nav} footerText={footerText} theme={theme}>
       <section className="max-w-2xl mx-auto px-4 sm:px-6 py-20 text-center">
         <h1 className="serif-display text-3xl md:text-4xl font-bold mb-4">{title}</h1>
         <p className="font-body text-on-surface-variant leading-relaxed mb-8">{message}</p>
@@ -458,6 +473,7 @@ export function BrandStylesIndexPage({ slug }: { slug: string }) {
       headerSubtitle={brand.shopSubtitle}
       nav={nav}
       footerText={`${brand.shopName} · ${brand.shopAddress}`}
+      theme={resolveBrandTheme(brand)}
     >
       <StylesIndexView
         heading={`Estilos de ${brand.shopName}`}
@@ -509,6 +525,7 @@ export function BrandStyleDetailPage({ slug, styleId }: { slug: string; styleId:
         headerSubtitle={brand.shopSubtitle}
         nav={nav}
         footerText={footerText}
+        theme={resolveBrandTheme(brand)}
         title="Esta barbería no ofrece este estilo"
         message={`${brand.shopName} no trabaja este estilo, así que no tiene ficha en su catálogo. En su índice de estilos están todos los que sí ofrece.`}
         linkHref={brandStylesIndexPath(preset.slug)}
@@ -523,6 +540,7 @@ export function BrandStyleDetailPage({ slug, styleId }: { slug: string; styleId:
       headerSubtitle={brand.shopSubtitle}
       nav={nav}
       footerText={footerText}
+      theme={resolveBrandTheme(brand)}
     >
       <StyleDetailView
         entry={entry}

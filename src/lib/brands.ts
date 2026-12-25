@@ -81,6 +81,24 @@ export const CATALOG_PACKS: Record<CatalogPackId, { label: string; catalog: Bran
   },
 };
 
+// Tema visual de la barbería: su color de acento y su ambiente. Es la
+// identidad que el cliente reconoce (logo, color, tipo de titular)
+// sobre UNA estructura compartida: no hay un diseño a mano por
+// barbería, hay tokens. La lógica (saneado, paleta, resolución
+// configuración → override del panel y traducción a variables CSS)
+// vive en src/lib/brandTheme.ts. Como el catálogo, el tema se define
+// aquí, en el registro, y NO se acepta por URL; el barbero puede
+// probarse otro en su panel como override de este aparato
+// (lib/brandOverrides.ts), pero el tema «oficial» — el que enseñan
+// sus fichas públicas — es el de esta configuración.
+export type BrandAmbience = 'clasico' | 'urbano' | 'minimal';
+
+export interface BrandTheme {
+  // Color de acento en formato #RRGGBB (saneado en brandTheme.ts).
+  accent?: string;
+  ambience?: BrandAmbience;
+}
+
 export interface BrandConfig {
   shopName: string;
   shopSubtitle: string;
@@ -89,6 +107,10 @@ export interface BrandConfig {
   shopWhatsapp: string;
   shopLogoUrl: string | null;
   catalog?: BrandCatalog;
+  // Tema visual propio (color + ambiente). Sin tema, la marca se ve
+  // EXACTAMENTE como el diseño de siempre: la marca por defecto no
+  // define ninguno a propósito.
+  theme?: BrandTheme;
   // Enlace de reservas PROPIO de la barbería (su agenda en Fresha,
   // Booksy o el sistema que ya use). El producto no compite con su
   // sistema de reservas: la reserva ATERRIZA en él. Sin rellenar en
@@ -135,6 +157,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopLogoUrl: null,
       // Alta barbería de barrio premium: pack clásica.
       catalog: CATALOG_PACKS.clasica.catalog,
+      // Tema: clásico de manual — serif y oro viejo.
+      theme: { ambience: 'clasico', accent: '#C9A227' },
     },
   },
   {
@@ -149,6 +173,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopLogoUrl: null,
       // Estudio urbano de degradados: pack urbana.
       catalog: CATALOG_PACKS.urbana.catalog,
+      // Tema: urbano — titulares sans en mayúsculas y naranja quemado.
+      theme: { ambience: 'urbano', accent: '#E4572E' },
     },
   },
   {
@@ -164,6 +190,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       // «Clásica y Tendencias» en una calle de público mixto como Ponzano:
       // pack unisex/tendencias (sin barbas largas, foco en corte y flow).
       catalog: CATALOG_PACKS.unisex.catalog,
+      // Tema: minimal — limpio, claro, con aire; acento piedra.
+      theme: { ambience: 'minimal', accent: '#CFC9BE' },
     },
   },
   {
@@ -178,6 +206,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopLogoUrl: null,
       // Barrio de público mixto y de tendencias: pack unisex, sin propios.
       catalog: CATALOG_PACKS.unisex.catalog,
+      // Tema: minimal con un toque salvia, de estudio de barrio.
+      theme: { ambience: 'minimal', accent: '#A3B18A' },
     },
   },
   {
@@ -192,6 +222,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopLogoUrl: null,
       // Estudio de degradados en el barrio de moda: pack urbana, sin propios.
       catalog: CATALOG_PACKS.urbana.catalog,
+      // Tema: urbano en rojo barbero, distinto del naranja de Malasaña.
+      theme: { ambience: 'urbano', accent: '#C0392B' },
     },
   },
   {
@@ -206,6 +238,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopLogoUrl: null,
       // Barbería de toda la vida a orillas del Guadalquivir: pack clasica.
       catalog: CATALOG_PACKS.clasica.catalog,
+      // Tema: clásico en bronce, más sobrio que el oro de Salamanca.
+      theme: { ambience: 'clasico', accent: '#B08D57' },
     },
   },
   {
@@ -218,6 +252,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopAddress: 'Somera Kalea, 8 · 48005 Bilbao',
       shopWhatsapp: '+34 611 000 004',
       shopLogoUrl: null,
+      // Tema: clásico con el acento por defecto del ambiente (oro viejo).
+      theme: { ambience: 'clasico' },
       // Pack clasica más dos firmas de la casa (un corte y una barba).
       catalog: {
         ...CATALOG_PACKS.clasica.catalog,
@@ -254,6 +290,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopAddress: 'Calle de Alfonso I, 17 · 50003 Zaragoza',
       shopWhatsapp: '+34 611 000 005',
       shopLogoUrl: null,
+      // Tema: urbano en azul Ebro, el río de la casa.
+      theme: { ambience: 'urbano', accent: '#2F6690' },
       // Pack urbana más dos firmas de la casa (un corte y un combinado).
       catalog: {
         ...CATALOG_PACKS.urbana.catalog,
@@ -290,6 +328,8 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopAddress: 'Calle de Argumosa, 11 · 28012 Madrid',
       shopWhatsapp: '+34 611 000 006',
       shopLogoUrl: null,
+      // Tema: minimal con el acento por defecto del ambiente (piedra).
+      theme: { ambience: 'minimal' },
       // Pack unisex más la firma fluida de la casa.
       catalog: {
         ...CATALOG_PACKS.unisex.catalog,

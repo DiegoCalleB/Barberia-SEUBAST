@@ -7,6 +7,9 @@ import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { InstantDemoPresetId, B2BTabId } from './components/B2BDemoModal';
 import { hydrateBrandFromUrl, useBrandStore } from './lib/brandStore';
+import { useBrandOverrides } from './lib/useBrandOverrides';
+import { resolveBrandTheme } from './lib/brandTheme';
+import { useBrandThemeRoot } from './lib/useBrandTheme';
 
 // Code-splitting: lo que no se ve en el primer pintado no viaja en el
 // chunk inicial. La carta de precios (plegada por defecto), los modales
@@ -66,6 +69,27 @@ export default function App() {
   const [b2bInitialTab, setB2bInitialTab] = React.useState<B2BTabId>('branding');
   const [showPriceMenu, setShowPriceMenu] = React.useState(false);
   const brandSlug = useBrandStore((s) => s.brandSlug);
+  const brandTheme = useBrandStore((s) => s.theme);
+  // Tema visual de la marca activa: el de su configuración más el
+  // que el barbero se probó en su panel (override de este aparato).
+  // Solo hay tema en la superficie de la portada de marca (la home
+  // y /b/<slug>): las fichas tienen el suyo propio pintado en su
+  // HTML, y el panel, el embed y la landing no se tiñen desde aquí.
+  // La home global y la marca por defecto quedan con el diseño de
+  // siempre, sin una sola variable extra. El efecto lo aplica a la
+  // raíz del documento para que también lo respiren los modales,
+  // que se montan fuera del <div> principal.
+  const currentPath = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isBrandHomeSurface = currentPath === '/' || /^\/b\/[^/]+\/?$/.test(currentPath);
+  const brandOverrides = useBrandOverrides(brandSlug);
+  const activeBrandTheme = React.useMemo(
+    () =>
+      isBrandHomeSurface && brandSlug
+        ? resolveBrandTheme({ theme: brandTheme }, brandOverrides.theme)
+        : null,
+    [isBrandHomeSurface, brandSlug, brandTheme, brandOverrides]
+  );
+  useBrandThemeRoot(activeBrandTheme);
   const [instantDemoRequest, setInstantDemoRequest] = React.useState<{ id: InstantDemoPresetId; nonce: number } | null>(null);
   const [preSelectedStyleId, setPreSelectedStyleId] = React.useState<string | null>(null);
   const [preSelectedExtraIds, setPreSelectedExtraIds] = React.useState<string[]>([]);
