@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Camera,
@@ -37,8 +37,6 @@ import {
   GrowthStage
 } from '../services/geminiService';
 import {
-  HAIRCUT_STYLES,
-  BEARD_STYLES,
   PRODUCTS,
   AGE_GROUPS,
   STYLE_VIBES,
@@ -50,6 +48,7 @@ import {
 } from '../constants';
 import { useAuth } from '../lib/useAuth';
 import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
+import { resolveBrandCatalog } from '../lib/catalog';
 import type { InstantDemoPresetId, B2BTabId } from './B2BDemoModal';
 import { db, OperationType, handleFirestoreError, auth } from '../lib/firebase';
 import { collection, addDoc, getDocs, query, where, deleteDoc, doc, serverTimestamp } from 'firebase/firestore';
@@ -65,6 +64,14 @@ export function AIStylist({
   instantDemoRequest?: { id: InstantDemoPresetId; nonce: number } | null;
 }) {
   const brand = useBrandStore();
+  // Catálogo de la marca activa (Fase 8): a partir de aquí, HAIRCUT_STYLES
+  // y BEARD_STYLES en este componente son las listas YA filtradas por el
+  // catálogo de la barbería (con sus estilos propios fusionados). Sin
+  // catálogo definido en la marca, son la biblioteca completa de siempre.
+  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES } = useMemo(
+    () => resolveBrandCatalog(brand),
+    [brand.catalog]
+  );
   const [category, setCategory] = useState<'hair' | 'beard' | 'both'>('both');
   const [image, setImage] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -147,6 +154,18 @@ export function AIStylist({
     filterByAge && ageGroup !== 'auto'
       ? BEARD_STYLES.filter(style => style.ageGroups.includes(ageGroup))
       : BEARD_STYLES;
+
+  // Si la marca activa cambia (p. ej. al abrir /b/<slug> o un preset) y el
+  // estilo seleccionado ya no está en su catálogo, se selecciona el primero
+  // disponible de ese catálogo en vez de quedarse con uno que no se ofrece.
+  useEffect(() => {
+    if (HAIRCUT_STYLES.length > 0 && !HAIRCUT_STYLES.some(s => s.id === selectedHairId)) {
+      setSelectedHairId(HAIRCUT_STYLES[0].id);
+    }
+    if (BEARD_STYLES.length > 0 && !BEARD_STYLES.some(s => s.id === selectedBeardId)) {
+      setSelectedBeardId(BEARD_STYLES[0].id);
+    }
+  }, [HAIRCUT_STYLES, BEARD_STYLES, selectedHairId, selectedBeardId]);
 
   // Auth & Saved Looks States
   const { user } = useAuth();
