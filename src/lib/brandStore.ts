@@ -79,8 +79,9 @@ export function buildBrandedAppUrl(
 }
 
 // Hidrata la marca desde la URL actual, con saneado de todo lo que entra:
-// 1. Ruta canónica /b/:slug → aplica el preset completo del registro,
-//    sin depender de localStorage.
+// 1. Ruta canónica /b/:slug (y la vista integrable /embed/:slug, Fase 8)
+//    → aplica el preset completo del registro, sin depender de
+//    localStorage.
 // 2. Query string (?shop=…&barrio=…&wa=…&dir=…&logo=…) → compatibilidad
 //    con los enlaces ya generados; cada valor se sanea y los inválidos
 //    se ignoran campo a campo.
@@ -90,7 +91,7 @@ export function hydrateBrandFromUrl(): void {
   if (typeof window === 'undefined') return;
   const params = new URLSearchParams(window.location.search);
 
-  const pathMatch = window.location.pathname.match(/^\/b\/([^/]+)\/?$/);
+  const pathMatch = window.location.pathname.match(/^\/(?:b|embed)\/([^/]+)\/?$/);
   const pathSlug = pathMatch ? sanitizeSlug(decodeURIComponent(pathMatch[1])) : null;
   const preset = pathSlug ? findBrandPresetBySlug(pathSlug) : undefined;
 

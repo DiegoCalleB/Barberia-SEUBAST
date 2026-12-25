@@ -11,13 +11,17 @@ import {
   MessageCircle,
   Store,
   Trash2,
-  QrCode
+  QrCode,
+  Code2,
+  Copy,
+  Globe
 } from 'lucide-react';
-import { useBrandStore, MADRID_BRAND_PRESETS, BrandConfig } from '../lib/brandStore';
+import { useBrandStore, MADRID_BRAND_PRESETS, BrandConfig, buildBrandedAppUrl } from '../lib/brandStore';
+import { findBrandSlugForConfig } from '../lib/brands';
 import { QrPosterStudio } from './QrPosterStudio';
 
 export type InstantDemoPresetId = 'madrileno-taper' | 'salamanca-ejecutivo' | 'malasana-crop';
-export type B2BTabId = 'branding' | 'qr' | 'roi' | 'demo';
+export type B2BTabId = 'branding' | 'qr' | 'web' | 'roi' | 'demo';
 
 interface B2BDemoModalProps {
   isOpen: boolean;
@@ -31,6 +35,7 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
   const brand = useBrandStore();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -82,6 +87,21 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
     e.target.value = '';
   };
 
+  // Componente integrable (Fase 8): snippet y mini-web de la marca activa.
+  const embedSlug = brand.brandSlug ?? findBrandSlugForConfig(brand) ?? 'seubast';
+  const embedOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const embedSnippet = `<script src="${embedOrigin}/embed.js" data-shop="${embedSlug}" data-name="${brand.shopName.replace(/"/g, '')}"></script>`;
+  const miniWebUrl = buildBrandedAppUrl(brand);
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(embedSnippet);
+      setCopiedSnippet(true);
+      setTimeout(() => setCopiedSnippet(false), 1800);
+    } catch {
+      // Sin portapapeles disponible: el textarea queda seleccionable a mano.
+    }
+  };
+
   const handlePresetClick = (preset: BrandConfig, slug?: string) => {
     brand.applyPreset(preset, slug ?? null);
     setSavedFeedback(true);
@@ -125,7 +145,7 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
 
           {/* Navigation Tabs */}
           <div className="px-5 pt-4 sm:px-6 bg-surface/60 border-b border-outline-variant/15">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-surface p-1 rounded-xl border border-outline-variant/20 mb-4">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-surface p-1 rounded-xl border border-outline-variant/20 mb-4">
               <button
                 onClick={() => setActiveTab('branding')}
                 className={`py-2.5 px-2.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
@@ -147,6 +167,17 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
               >
                 <QrCode size={14} />
                 <span className="truncate">Cartel QR</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('web')}
+                className={`py-2.5 px-2.5 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  activeTab === 'web'
+                    ? 'bg-primary text-on-primary shadow-md'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <Code2 size={14} />
+                <span className="truncate">Ponlo en tu web</span>
               </button>
               <button
                 onClick={() => setActiveTab('roi')}
@@ -177,6 +208,61 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
             {/* TAB: CARTEL QR IMPRIMIBLE */}
             {activeTab === 'qr' && <QrPosterStudio />}
+            {/* TAB: COMPONENTE INTEGRABLE / MINI-WEB */}
+            {activeTab === 'web' && (
+              <div className="space-y-5">
+                <div className="bg-surface p-4 rounded-xl border border-primary/25 space-y-1">
+                  <h4 className="text-sm font-bold text-on-surface flex items-center gap-2">
+                    <Code2 size={15} className="text-primary" />
+                    <span>El estilista IA, dentro de la web de {brand.shopName}</span>
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    Si la barbería ya tiene web, pega esta única línea y le aparece un botón
+                    «Pruébate un look con IA» que abre el espejo con su marca, su catálogo y su
+                    WhatsApp de reserva. No hay que instalar nada más ni tocar su web.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <span className="text-[10px] font-label uppercase tracking-widest text-on-surface-variant font-bold block">
+                    Código para pegar (una sola línea)
+                  </span>
+                  <textarea
+                    readOnly
+                    value={embedSnippet}
+                    rows={3}
+                    onFocus={(e) => e.target.select()}
+                    className="w-full bg-surface border border-outline-variant/25 rounded-xl px-3.5 py-2.5 text-xs font-mono text-on-surface focus:border-primary outline-none break-all"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleCopySnippet}
+                      className="bg-primary text-on-primary px-4 py-2 rounded-xl text-xs font-label uppercase tracking-wider font-bold hover:opacity-90 transition-all flex items-center gap-1.5"
+                    >
+                      {copiedSnippet ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedSnippet ? 'Copiado' : 'Copiar código'}</span>
+                    </button>
+                    <span className="text-[11px] text-on-surface-variant">
+                      El botón abre <span className="font-mono">/embed/{embedSlug}</span> en un modal, sin sacar al cliente de su web.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="bg-surface p-4 rounded-xl border border-outline-variant/20 space-y-1.5">
+                  <h4 className="text-sm font-bold text-on-surface flex items-center gap-2">
+                    <Globe size={15} className="text-primary" />
+                    <span>¿Y si no tiene web?</span>
+                  </h4>
+                  <p className="text-xs text-on-surface-variant leading-relaxed">
+                    Su enlace de marca ya es su mini-web (su nombre, su catálogo y su reserva):
+                  </p>
+                  <p className="text-xs font-mono text-primary break-all">{miniWebUrl}</p>
+                  <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                    Vale para su ficha de Google, su Instagram y el QR del escaparate.
+                  </p>
+                </div>
+              </div>
+            )}
             {/* TAB 1: WHITE-LABEL LIVE BRANDING */}
             {activeTab === 'branding' && (
               <div className="space-y-5">

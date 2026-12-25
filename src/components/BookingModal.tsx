@@ -16,8 +16,9 @@ import {
   FileText,
   MessageCircle
 } from 'lucide-react';
-import { SERVICES, SUBSCRIPTIONS, HAIRCUT_STYLES, BEARD_STYLES, COMBINED_STYLES, BARBER_EXTRAS } from '../constants';
+import { SERVICES, SUBSCRIPTIONS, BARBER_EXTRAS } from '../constants';
 import { useBrandStore, buildWhatsappDirectUrl } from '../lib/brandStore';
+import { resolveBrandCatalog } from '../lib/catalog';
 
 interface BookingModalProps {
   isOpen: boolean;
@@ -42,7 +43,13 @@ const FRESHA_STORAGE_KEY = 'seubast_fresha_booking_url';
 const DEFAULT_FRESHA_URL = 'https://www.fresha.com/es';
 
 export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds = [], initialBarberId }: BookingModalProps) {
-  const { shopName, shopWhatsapp } = useBrandStore();
+  const { shopName, shopWhatsapp, catalog } = useBrandStore();
+  // Catálogo de la marca activa (Fase 8): en este componente, HAIRCUT_STYLES,
+  // BEARD_STYLES y COMBINED_STYLES son las listas ya filtradas por el
+  // catálogo de la barbería (con sus estilos propios). Sin catálogo en la
+  // marca, son la biblioteca completa de siempre. Así, un estilo que la
+  // barbería no ofrece no se puede reservar desde su enlace.
+  const { haircuts: HAIRCUT_STYLES, beards: BEARD_STYLES, combined: COMBINED_STYLES } = resolveBrandCatalog({ catalog });
   const [step, setStep] = useState<Step>('select-service');
   const [tab, setTab] = useState<'services' | 'subscriptions'>('services');
   const [styleCategory, setStyleCategory] = useState<'hair' | 'beard' | 'combined'>('hair');

@@ -6,6 +6,7 @@ import { AIStylist } from './components/AIStylist';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BookingModal } from './components/BookingModal';
+import { EmbedStylist } from './components/EmbedStylist';
 import { B2BDemoModal, InstantDemoPresetId, B2BTabId } from './components/B2BDemoModal';
 import { hydrateBrandFromUrl } from './lib/brandStore';
 
@@ -54,6 +55,19 @@ export default function App() {
       stylistSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
+
+  // Vista integrable (Fase 8): /embed/<slug> renderiza solo el estilista
+  // con la marca de ese slug, para ir dentro del iframe en la web de la
+  // barbería. La hidratación de marca de arriba ya resolvió el slug.
+  const isEmbedView =
+    typeof window !== 'undefined' && /^\/embed\/[^/]+\/?$/.test(window.location.pathname);
+  if (isEmbedView) {
+    return (
+      <ErrorBoundary>
+        <EmbedStylist />
+      </ErrorBoundary>
+    );
+  }
 
   return (
     <ErrorBoundary>
