@@ -1,0 +1,394 @@
+// Prerender de las páginas públicas de estilos (postbuild).
+//
+// La app es una SPA: las rutas /estilos, /estilos/:styleId,
+// /b/:slug/estilos y /b/:slug/estilos/:styleId renderizaban solo en
+// cliente, así que un rastreador (o un lector sin JS) recibía la
+// cáscara vacía de index.html. Este script genera, en cada build, un
+// HTML estático por cada una de esas rutas con el contenido real de la
+// ficha ya pintado dentro de <div id="root">: título, descripción,
+// foto, precio/duración, receta y enlaces internos, más el <title>,
+// la meta description y el Open Graph propios de la página.
+//
+// Técnica, sin dependencias nuevas: plantillas de string que espejan
+// la estructura y las clases de src/components/StylePages.tsx,
+// alimentadas por LAS MISMAS fuentes de datos que la SPA
+// (src/lib/stylePages.ts, src/lib/brands.ts, src/lib/catalog.ts). Si
+// un estilo o una barbería cambian en los datos, el HTML
+// prerenderizado cambia solo en el siguiente build.
+//
+// Cada archivo generado es una copia de la plantilla construida
+// (dist/index.html) con el contenido incrustado: al abrir la URL, el
+// navegador pinta la ficha al instante y React monta la SPA encima
+// (main.tsx usa createRoot, no hidratación: sustituye el contenido
+// del root por la misma vista, sin errores de mismatch). Los archivos
+// viven solo en dist/ (artefacto de build, en .gitignore): en Vercel
+// se sirven como estáticos antes que las rewrites de la SPA, y las
+// rutas no generadas (p. ej. un styleId desconocido) siguen cayendo a
+// la SPA, que enseña su aviso amable.
+//
+// Fuera a propósito: la home y las /b/:slug (la portada completa del
+// estilista, con estado y sesión: se queda como SPA) y las
+// /embed/<slug> (viven en iframes ajenos).
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findBrandPresetBySlug } from '../src/lib/brands';
+import { resolveBrandCatalog } from '../src/lib/catalog';
+import {
+  CatalogStyleEntry,
+  StyleCategory,
+  STYLE_CATEGORY_LABELS,
+  allGlobalStyles,
+  brandStylePath,
+  brandStylesIndexPath,
+  brandsOfferingStyle,
+  catalogEntries,
+  findStyleEntry,
+  mirrorUrlForStyle,
+  stylePath,
+  stylesIndexPath,
+} from '../src/lib/stylePages';
+import { SITE_ORIGIN, collectSitemapUrls } from './sitemap-data';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const distDir = join(repoRoot, 'dist');
+
+const PRODUCT_NAME = 'Estilista IA para barberías';
+const PRODUCT_FOOTER = `${PRODUCT_NAME} · Pruébate un look con IA antes de sentarte en el sillón.`;
+const GLOBAL_NAV = [
+  { href: '/', label: 'Espejo IA' },
+  { href: stylesIndexPath(), label: 'Estilos' },
+];
+
+// ---------------------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------------------
+
+function esc(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatPrice(price: number): string {
+  return `€${price.toFixed(2)}`;
+}
+
+function absoluteUrl(pathOrUrl: string): string {
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  return `${SITE_ORIGIN}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
+}
+
+// Iconos lucide en SVG inline (los mismos trazos que pinta la SPA), para
+// que la ficha estática se vea igual antes de que monte React.
+const clockSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-primary"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+const arrowRightSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`;
+const arrowLeftSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`;
+
+// ---------------------------------------------------------------------------
+// Estructura común (espejo de PageShell en StylePages.tsx)
+// ---------------------------------------------------------------------------
+
+function pageShell(opts: {
+  headerTitle: string;
+  headerSubtitle: string;
+  nav: { href: string; label: string }[];
+  footerText: string;
+  children: string;
+}): string {
+  const nav = opts.nav
+    .map(
+      (item) =>
+        `<a href="${esc(item.href)}" class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">${esc(item.label)}</a>`
+    )
+    .join('');
+  return `<div class="min-h-screen bg-background flex flex-col"><header class="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-4"><div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="serif-display text-xl leading-tight text-on-surface truncate">${esc(opts.headerTitle)}</p><p class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant truncate">${esc(opts.headerSubtitle)}</p></div><nav class="flex items-center gap-4">${nav}</nav></div></header><main class="flex-1">${opts.children}</main><footer class="border-t border-outline-variant/15 px-4 sm:px-6 py-4 text-center"><p class="text-[11px] text-on-surface-variant">${esc(opts.footerText)}</p></footer></div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Índice (espejo de StyleCard + StylesIndexView)
+// ---------------------------------------------------------------------------
+
+function styleCard(entry: CatalogStyleEntry, href: string): string {
+  return `<a href="${esc(href)}" class="group block"><div class="relative overflow-hidden rounded-lg aspect-[4/5] mb-4"><div class="absolute inset-0 bg-black/20 group-hover:bg-black/0 transition-colors duration-500 z-10"></div><img src="${esc(entry.image)}" alt="${esc(entry.name)}" loading="lazy" class="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700" referrerpolicy="no-referrer"><div class="absolute bottom-4 left-4 z-20 bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full flex items-center gap-1.5">${clockSvg}<span class="font-label uppercase tracking-widest text-[9px] font-bold">${entry.duration} min · ${formatPrice(entry.price)}</span></div></div><h3 class="serif-display text-xl md:text-2xl mb-2 group-hover:text-primary transition-colors">${esc(entry.name)}</h3><p class="font-body text-xs md:text-sm text-on-surface-variant font-light leading-relaxed">${esc(entry.description)}</p></a>`;
+}
+
+function stylesIndexView(opts: {
+  heading: string;
+  intro: string;
+  entries: CatalogStyleEntry[];
+  styleHref: (styleId: string) => string;
+}): string {
+  const categories: StyleCategory[] = ['hair', 'beard', 'combined'];
+  const groups = categories
+    .map((category) => {
+      const group = opts.entries.filter((entry) => entry.category === category);
+      if (group.length === 0) return '';
+      const cards = group.map((entry) => styleCard(entry, opts.styleHref(entry.id))).join('');
+      return `<div class="mb-14 last:mb-0"><h2 class="serif-display text-2xl md:text-3xl font-bold mb-6">${esc(STYLE_CATEGORY_LABELS[category])}<span class="text-on-surface-variant text-base md:text-lg font-body font-light"> · ${group.length}</span></h2><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">${cards}</div></div>`;
+    })
+    .join('');
+  return `<section class="py-12 md:py-20 bg-surface-container-lowest"><div class="max-w-7xl mx-auto px-4 sm:px-6 md:px-12"><div class="text-center mb-12 md:mb-16"><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">Catálogo de estilos</span><h1 class="serif-display text-3xl md:text-5xl font-bold mb-4">${esc(opts.heading)}</h1><p class="font-body text-on-surface-variant max-w-2xl mx-auto text-sm md:text-base leading-relaxed font-light">${esc(opts.intro)}</p></div>${groups}</div></section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Ficha (espejo de StyleDetailView)
+// ---------------------------------------------------------------------------
+
+function styleDetailView(opts: {
+  entry: CatalogStyleEntry;
+  entries: CatalogStyleEntry[];
+  styleHref: (styleId: string) => string;
+  ctaHref: string;
+  priceLabel: string;
+  extra: string;
+}): string {
+  const { entry, entries } = opts;
+  const hairPart = entry.hairId ? findStyleEntry(entries, entry.hairId) : undefined;
+  const beardPart = entry.beardId ? findStyleEntry(entries, entry.beardId) : undefined;
+
+  const recipe = entry.recipe
+    ? `<div class="border-t border-outline-variant/15 pt-6 mb-10"><h2 class="serif-display text-xl md:text-2xl font-bold mb-4">Receta técnica</h2><dl class="space-y-3 font-body text-sm"><div><dt class="font-label uppercase tracking-widest text-[10px] text-on-surface-variant">Máquina</dt><dd class="text-on-surface">${esc(entry.recipe.clipperGuard)}</dd></div><div><dt class="font-label uppercase tracking-widest text-[10px] text-on-surface-variant">Tijera</dt><dd class="text-on-surface">${esc(entry.recipe.scissorWork)}</dd></div><div><dt class="font-label uppercase tracking-widest text-[10px] text-on-surface-variant">Contornos</dt><dd class="text-on-surface">${esc(entry.recipe.contours)}</dd></div><div><dt class="font-label uppercase tracking-widest text-[10px] text-on-surface-variant">Mantenimiento</dt><dd class="text-on-surface">${esc(entry.recipe.maintenanceDays)}</dd></div></dl></div>`
+    : '';
+
+  const parts =
+    hairPart || beardPart
+      ? `<div class="border-t border-outline-variant/15 pt-6 mb-10"><h2 class="serif-display text-xl md:text-2xl font-bold mb-4">Este look combina</h2><ul class="space-y-2 font-body text-sm">${hairPart ? `<li>Pelo: <a href="${esc(opts.styleHref(hairPart.id))}" class="text-primary hover:underline font-bold">${esc(hairPart.name)}</a></li>` : ''}${beardPart ? `<li>Barba: <a href="${esc(opts.styleHref(beardPart.id))}" class="text-primary hover:underline font-bold">${esc(beardPart.name)}</a></li>` : ''}</ul></div>`
+      : '';
+
+  return `<section class="py-10 md:py-16 bg-surface-container-lowest"><div class="max-w-6xl mx-auto px-4 sm:px-6 md:px-12"><div class="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12 items-start"><div class="relative overflow-hidden rounded-lg aspect-[4/5] bg-black"><img src="${esc(entry.image)}" alt="${esc(entry.name)}" class="w-full h-full object-cover" referrerpolicy="no-referrer"><div class="absolute bottom-4 left-4 bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full flex items-center gap-1.5">${clockSvg}<span class="font-label uppercase tracking-widest text-[9px] font-bold">${entry.duration} min</span></div></div><div><span class="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">${esc(STYLE_CATEGORY_LABELS[entry.category])}</span><h1 class="serif-display text-3xl md:text-5xl font-bold mb-4">${esc(entry.name)}</h1><p class="font-body text-on-surface-variant leading-relaxed font-light mb-6">${esc(entry.description)}</p><p class="font-body text-sm text-on-surface-variant mb-8">${esc(opts.priceLabel)}: <strong class="text-on-surface text-base">${formatPrice(entry.price)}</strong> · ${entry.duration} min</p><a href="${esc(opts.ctaHref)}" class="inline-flex items-center gap-2 bg-primary text-on-primary px-6 py-3.5 rounded-xl font-label uppercase text-xs tracking-widest font-bold hover:bg-primary/90 transition-colors shadow-lg mb-10">Pruébatelo en ti ${arrowRightSvg}</a>${recipe}${parts}${opts.extra}</div></div></div></section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Páginas: mismo contenido y mismos títulos que pinta la SPA
+// (StylePages.tsx + usePageMeta)
+// ---------------------------------------------------------------------------
+
+interface PrerenderPage {
+  path: string;
+  title: string;
+  description: string;
+  image: string;
+  html: string;
+}
+
+function globalPages(): PrerenderPage[] {
+  const entries = allGlobalStyles();
+  const pages: PrerenderPage[] = [];
+
+  pages.push({
+    path: stylesIndexPath(),
+    title: `Estilos · ${PRODUCT_NAME}`,
+    description:
+      'Catálogo completo de cortes de pelo, arreglos de barba y looks combinados que puedes probarte con IA antes de ir a la barbería.',
+    image: entries[0]?.image ?? '',
+    html: pageShell({
+      headerTitle: PRODUCT_NAME,
+      headerSubtitle: 'Catálogo de estilos',
+      nav: GLOBAL_NAV,
+      footerText: PRODUCT_FOOTER,
+      children: stylesIndexView({
+        heading: 'Todos los estilos',
+        intro:
+          'El catálogo completo de la biblioteca: cortes de pelo, arreglos de barba y looks combinados. Abre la ficha de un estilo para ver su receta técnica y probártelo en el espejo con IA.',
+        entries,
+        styleHref: stylePath,
+      }),
+    }),
+  });
+
+  for (const entry of entries) {
+    const offering = brandsOfferingStyle(entry.id);
+    const offeringBlock =
+      offering.length > 0
+        ? `<div class="border-t border-outline-variant/15 pt-6"><h2 class="serif-display text-xl md:text-2xl font-bold mb-4">Barberías que lo ofrecen</h2><ul class="space-y-2 font-body text-sm">${offering
+            .map(
+              (preset) =>
+                `<li><a href="${esc(brandStylePath(preset.slug, entry.id))}" class="text-primary hover:underline font-bold">${esc(preset.config.shopName)}</a><span class="text-on-surface-variant"> · ${esc(preset.config.shopDistrict)}</span></li>`
+            )
+            .join('')}</ul></div>`
+        : '';
+    pages.push({
+      path: stylePath(entry.id),
+      title: `${entry.name} · ${PRODUCT_NAME}`,
+      description: entry.description,
+      image: entry.image,
+      html: pageShell({
+        headerTitle: PRODUCT_NAME,
+        headerSubtitle: 'Ficha de estilo',
+        nav: GLOBAL_NAV,
+        footerText: PRODUCT_FOOTER,
+        children: styleDetailView({
+          entry,
+          entries,
+          styleHref: stylePath,
+          ctaHref: mirrorUrlForStyle(entry.id),
+          priceLabel: 'Precio orientativo',
+          extra: offeringBlock,
+        }),
+      }),
+    });
+  }
+
+  return pages;
+}
+
+function brandPages(): PrerenderPage[] {
+  const pages: PrerenderPage[] = [];
+
+  for (const preset of collectBrandSlugs()) {
+    const brand = preset.config;
+    const entries = catalogEntries(resolveBrandCatalog(brand));
+    const nav = [
+      { href: `/b/${preset.slug}`, label: 'Espejo IA' },
+      { href: brandStylesIndexPath(preset.slug), label: 'Estilos' },
+    ];
+    const footerText = `${brand.shopName} · ${brand.shopAddress}`;
+
+    pages.push({
+      path: brandStylesIndexPath(preset.slug),
+      title: `Estilos de ${brand.shopName} · ${PRODUCT_NAME}`,
+      description: `Los estilos que ofrece ${brand.shopName} (${brand.shopDistrict}), con su precio y su duración.`,
+      image: entries[0]?.image ?? '',
+      html: pageShell({
+        headerTitle: brand.shopName,
+        headerSubtitle: brand.shopSubtitle,
+        nav,
+        footerText,
+        children: stylesIndexView({
+          heading: `Estilos de ${brand.shopName}`,
+          intro:
+            'Solo los estilos que ofrece esta barbería, con el precio y la duración de su catálogo. Abre una ficha para ver la receta técnica y probártelo en su espejo con IA.',
+          entries,
+          styleHref: (styleId) => brandStylePath(preset.slug, styleId),
+        }),
+      }),
+    });
+
+    for (const entry of entries) {
+      const backBlock = `<div class="border-t border-outline-variant/15 pt-6"><a href="${esc(brandStylesIndexPath(preset.slug))}" class="inline-flex items-center gap-2 text-primary font-label uppercase tracking-widest text-[11px] font-bold hover:underline">${arrowLeftSvg} Todos los estilos de ${esc(brand.shopName)}</a></div>`;
+      pages.push({
+        path: brandStylePath(preset.slug, entry.id),
+        title: `${entry.name} en ${brand.shopName} · ${PRODUCT_NAME}`,
+        description: entry.description,
+        image: entry.image,
+        html: pageShell({
+          headerTitle: brand.shopName,
+          headerSubtitle: brand.shopSubtitle,
+          nav,
+          footerText,
+          children: styleDetailView({
+            entry,
+            entries,
+            styleHref: (id) => brandStylePath(preset.slug, id),
+            ctaHref: mirrorUrlForStyle(entry.id, preset.slug),
+            priceLabel: `Precio en ${brand.shopName}`,
+            extra: backBlock,
+          }),
+        }),
+      });
+    }
+  }
+
+  return pages;
+}
+
+function collectBrandSlugs() {
+  // Las marcas salen del mismo registro que usa el sitemap.
+  return collectSitemapUrls().brandHomes.map((url) => {
+    const slug = url.replace(`${SITE_ORIGIN}/b/`, '');
+    const preset = findBrandPresetBySlug(slug);
+    if (!preset) throw new Error(`[prerender] Marca del sitemap no encontrada en el registro: ${slug}`);
+    return preset;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Plantilla: dist/index.html con meta propia y contenido en el root
+// ---------------------------------------------------------------------------
+
+function buildPageHtml(template: string, page: PrerenderPage): string {
+  let html = template;
+
+  html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(page.title)}</title>`);
+  html = html.replace(
+    /<meta name="description" content="[\s\S]*?" \/>/,
+    `<meta name="description" content="${esc(page.description)}" />`
+  );
+  html = html.replace(
+    /<meta property="og:title" content="[\s\S]*?" \/>/,
+    `<meta property="og:title" content="${esc(page.title)}" />`
+  );
+  html = html.replace(
+    /<meta property="og:description" content="[\s\S]*?" \/>/,
+    `<meta property="og:description" content="${esc(page.description)}" />`
+  );
+
+  const extraHead = [
+    `    <link rel="canonical" href="${esc(`${SITE_ORIGIN}${page.path}`)}" />`,
+    `    <meta property="og:url" content="${esc(`${SITE_ORIGIN}${page.path}`)}" />`,
+    page.image ? `    <meta property="og:image" content="${esc(absoluteUrl(page.image))}" />` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  html = html.replace('</head>', `${extraHead}\n  </head>`);
+
+  const marker = `<!-- Ficha prerenderizada en build por scripts/prerender.ts (${page.path}): la SPA monta encima de este contenido. -->`;
+  html = html.replace('<div id="root"></div>', `<div id="root">${marker}${page.html}</div>`);
+  if (!html.includes(marker)) {
+    throw new Error('[prerender] No se encontró <div id="root"></div> en dist/index.html');
+  }
+  return html;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+function main(): void {
+  const templatePath = join(distDir, 'index.html');
+  const template = readFileSync(templatePath, 'utf8');
+
+  const pages = [...globalPages(), ...brandPages()];
+
+  // Coherencia con el sitemap: las rutas prerenderizadas son
+  // exactamente las del sitemap menos la home y las homes de marca.
+  const groups = collectSitemapUrls();
+  const expected = new Set(
+    [...groups.stylesIndex, ...groups.styleDetails, ...groups.brandStylesIndex, ...groups.brandStyleDetails].map(
+      (url) => url.replace(SITE_ORIGIN, '')
+    )
+  );
+  const generated = new Set(pages.map((page) => page.path));
+  const missing = [...expected].filter((path) => !generated.has(path));
+  const extra = [...generated].filter((path) => !expected.has(path));
+  if (missing.length > 0 || extra.length > 0) {
+    throw new Error(
+      `[prerender] Descuadre con el sitemap. Faltan: ${missing.join(', ') || '—'}. Sobran: ${extra.join(', ') || '—'}`
+    );
+  }
+
+  for (const page of pages) {
+    const html = buildPageHtml(template, page);
+    // Dos formas del mismo archivo, para que cualquier servidor de
+    // estáticos resuelva la ruta limpia: la carpeta con index.html
+    // (la canónica en Vercel, cuyo filesystem gana a las rewrites) y
+    // el hermano plano <ruta>.html (el que resuelven sirv/vite preview
+    // y otros estáticos sin pasar por el índice de carpeta).
+    const folderPath = join(distDir, page.path, 'index.html');
+    mkdirSync(dirname(folderPath), { recursive: true });
+    writeFileSync(folderPath, html, 'utf8');
+    writeFileSync(join(distDir, `${page.path}.html`), html, 'utf8');
+  }
+
+  console.log(
+    `[prerender] ${pages.length} páginas estáticas → dist/<ruta>/index.html + dist/<ruta>.html ` +
+      `(1 índice global, ${groups.styleDetails.length} fichas globales, ` +
+      `${groups.brandStylesIndex.length} índices de marca, ${groups.brandStyleDetails.length} fichas de marca)`
+  );
+}
+
+main();
