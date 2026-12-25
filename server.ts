@@ -642,6 +642,20 @@ Output ONLY the edited photograph of the person in the first image.`;
     res.status(404).json({ error: 'Ruta de API no encontrada.' });
   });
 
+  // Embebido en webs de terceros: la app está pensada para que una
+  // barbería la incruste en un iframe en su propia web (y para servir
+  // como mini-web de las que no tienen). Se permite el enmarcado de
+  // forma explícita en las rutas de la app con frame-ancestors; no se
+  // envía X-Frame-Options. Las rutas /api/* responden antes de este
+  // punto y no reciben esta cabecera (la comprobación de ruta es una
+  // segunda red por si el orden de registro cambiara).
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api')) {
+      res.setHeader('Content-Security-Policy', 'frame-ancestors *');
+    }
+    next();
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

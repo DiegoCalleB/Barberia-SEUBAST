@@ -36,6 +36,8 @@ Cada barbería tiene un enlace propio que abre la app ya vestida con su marca, s
 
 En producción, Express sirve la SPA con fallback a `index.html` para cualquier ruta que no sea de API (por eso `/b/<slug>` funciona sin ruta nueva en el servidor), las rutas `/api/*` desconocidas devuelven 404 en JSON, y `vercel.json` declara el mismo rewrite `/b/:slug → /index.html` para el despliegue en Vercel.
 
+**Pensada para embeberse y para ser la web de quien no tiene.** La ruta `/b/<slug>` es también el destino integrable del producto: una barbería con web puede incrustarla en un iframe en su propia página, y una barbería sin web puede usarla directamente como su mini-web (su marca, su WhatsApp, su carta). Por eso las rutas de la app permiten el enmarcado desde cualquier dominio: el servidor envía `Content-Security-Policy: frame-ancestors *` en las rutas de la app (nunca en `/api/*`) y no envía `X-Frame-Options`; `vercel.json` declara la misma cabecera para `/` y `/b/:slug` en el despliegue de Vercel. Es una decisión deliberada: dentro de la app no ocurre ninguna acción sensible (la reserva sale hacia WhatsApp o Fresha). El componente integrable como tal (snippet/widget para pegar en webs de terceros) se construirá en una fase posterior apoyándose en esta ruta; aquí solo queda el terreno preparado.
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) ejecuta en cada push y pull request: `npm ci`, `npm run typecheck` y `npm run build`.
