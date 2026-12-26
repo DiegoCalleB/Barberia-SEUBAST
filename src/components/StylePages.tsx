@@ -9,11 +9,13 @@ import {
   StyleCategory,
   STYLE_CATEGORY_LABELS,
   allGlobalStyles,
+  brandStyleDescription,
   brandStylePath,
   brandStylesIndexPath,
   brandsOfferingStyle,
   catalogEntries,
   findStyleEntry,
+  globalStyleDescription,
   mirrorUrlForStyle,
   stylePath,
   stylesIndexPath,
@@ -89,6 +91,14 @@ function PageShell({
 
       <footer className="border-t border-outline-variant/15 px-4 sm:px-6 py-4 text-center">
         <p className="text-[11px] text-on-surface-variant">{footerText}</p>
+        <p className="mt-1.5">
+          <a
+            href="/para-barberias"
+            className="text-[11px] font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
+          >
+            ¿Tienes una barbería?
+          </a>
+        </p>
       </footer>
     </div>
   );
@@ -247,6 +257,7 @@ function StyleDetailView({
             <img
               src={entry.image}
               alt={entry.name}
+              fetchPriority="high"
               className="w-full h-full object-cover"
               referrerPolicy="no-referrer"
             />
@@ -375,7 +386,7 @@ export function StyleDetailPage({ styleId }: { styleId: string }) {
   const entry = findStyleEntry(entries, styleId);
   usePageMeta(
     entry ? `${entry.name} · ${PRODUCT_NAME}` : `Estilo no encontrado · ${PRODUCT_NAME}`,
-    entry?.description
+    entry ? globalStyleDescription(entry) : undefined
   );
 
   if (!entry) {
@@ -493,7 +504,7 @@ export function BrandStyleDetailPage({ slug, styleId }: { slug: string; styleId:
     preset && entry
       ? `${entry.name} en ${preset.config.shopName} · ${PRODUCT_NAME}`
       : `Estilo no disponible · ${PRODUCT_NAME}`,
-    entry?.description
+    preset && entry ? brandStyleDescription(entry, preset.config) : undefined
   );
 
   if (!preset) {

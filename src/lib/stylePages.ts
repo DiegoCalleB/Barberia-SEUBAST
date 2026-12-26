@@ -99,6 +99,34 @@ export function brandsOfferingStyle(styleId: string): BrandPreset[] {
 }
 
 // ---------------------------------------------------------------------------
+// Meta descriptions de las fichas
+//
+// Única fuente, consumida por la SPA (usePageMeta en StylePages.tsx) y
+// por el prerender (scripts/prerender.ts), para que el HTML estático y
+// el documento tras montar React digan lo mismo. Antes ambas fichas
+// (la global y la de cada barbería) usaban la descripción del catálogo
+// a secas, así que el mismo estilo salía con LA MISMA meta description
+// en N páginas distintas. Ahora cada ficha lleva la suya, con el
+// estilo, la barbería y su ciudad cuando aplica, y el precio y la
+// duración reales del catálogo — sin inventar nada.
+// ---------------------------------------------------------------------------
+
+function formatPrice(price: number): string {
+  return `€${price.toFixed(2)}`;
+}
+
+export function globalStyleDescription(entry: CatalogStyleEntry): string {
+  return `${entry.name} — ${entry.description} Precio orientativo: ${formatPrice(entry.price)} · ${entry.duration} min.`;
+}
+
+export function brandStyleDescription(
+  entry: CatalogStyleEntry,
+  brand: { shopName: string; shopDistrict: string }
+): string {
+  return `${entry.name} en ${brand.shopName} (${brand.shopDistrict}): ${entry.description} Precio: ${formatPrice(entry.price)} · ${entry.duration} min.`;
+}
+
+// ---------------------------------------------------------------------------
 // Rutas públicas
 // ---------------------------------------------------------------------------
 

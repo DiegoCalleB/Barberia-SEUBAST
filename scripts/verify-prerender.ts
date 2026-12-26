@@ -28,15 +28,18 @@ import {
   FOR_BARBERSHOPS_COMPAT_HEADING,
   FOR_BARBERSHOPS_CTA_SECONDARY,
   FOR_BARBERSHOPS_DEMO_HREF,
+  FOR_BARBERSHOPS_FAQ,
   FOR_BARBERSHOPS_HEADLINE,
   FOR_BARBERSHOPS_PATH,
   FOR_BARBERSHOPS_TITLE,
 } from '../src/lib/forBarbershops';
 import {
   allGlobalStyles,
+  brandStyleDescription,
   brandStylePath,
   brandStylesIndexPath,
   catalogEntries,
+  globalStyleDescription,
   stylePath,
   stylesIndexPath,
 } from '../src/lib/stylePages';
@@ -280,6 +283,137 @@ check(
   'las fichas globales no llevan tema de nadie',
   !globalFicha.includes('data-ambience') && !globalFicha.includes('--color-primary:')
 );
+
+console.log('== SEO: Twitter Card, descriptions únicas y JSON-LD ==');
+function metaContent(html: string, attr: string, name: string): string | null {
+  const m = html.match(new RegExp(`<meta ${attr}="${name}" content="([\\s\\S]*?)" />`));
+  return m ? m[1] : null;
+}
+function jsonLdBlocks(html: string): Record<string, unknown>[] {
+  const blocks: Record<string, unknown>[] = [];
+  for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    try {
+      blocks.push(JSON.parse(m[1]) as Record<string, unknown>);
+    } catch {
+      // Un bloque que no parsea cuenta como ausente: los checks de
+      // abajo lo cazan al no encontrar su @type.
+    }
+  }
+  return blocks;
+}
+
+// Twitter Card en TODAS las páginas prerenderizadas, espejo del OG.
+let twitterOk = true;
+for (const path of targetPaths) {
+  const html = readDistPage(path);
+  const title = html?.match(/<title>([\s\S]*?)<\/title>/)?.[1];
+  if (
+    !html ||
+    !metaContent(html, 'name', 'twitter:card') ||
+    metaContent(html, 'name', 'twitter:title') !== title ||
+    !metaContent(html, 'name', 'twitter:description')
+  ) {
+    twitterOk = false;
+    console.log(`    ✗ Twitter Card incompleta: ${path}`);
+  }
+}
+check(`${targetPaths.length} páginas con Twitter Card completa y espejo del título`, twitterOk);
+
+// Meta descriptions: la de cada ficha es la de su constructor
+// compartido (SPA y prerender no divergen) y ninguna página repite la
+// de otra.
+const descriptions = new Map<string, string>();
+let descExactOk = true;
+for (const entry of globalEntries) {
+  const html = readDistPage(stylePath(entry.id)) ?? '';
+  const desc = metaContent(html, 'name', 'description');
+  if (desc !== esc(globalStyleDescription(entry))) descExactOk = false;
+  if (desc) descriptions.set(stylePath(entry.id), desc);
+}
+for (const homeUrl of groups.brandHomes) {
+  const slug = homeUrl.replace(`${SITE_ORIGIN}/b/`, '');
+  const preset = findBrandPresetBySlug(slug);
+  if (!preset) continue;
+  for (const entry of catalogEntries(resolveBrandCatalog(preset.config))) {
+    const html = readDistPage(brandStylePath(slug, entry.id)) ?? '';
+    const desc = metaContent(html, 'name', 'description');
+    if (desc !== esc(brandStyleDescription(entry, preset.config))) descExactOk = false;
+    if (desc) descriptions.set(brandStylePath(slug, entry.id), desc);
+  }
+}
+for (const path of targetPaths) {
+  if (descriptions.has(path)) continue;
+  const html = readDistPage(path) ?? '';
+  const desc = metaContent(html, 'name', 'description');
+  if (desc) descriptions.set(path, desc);
+}
+check('las fichas llevan la meta description de su constructor compartido', descExactOk);
+const descValues = [...descriptions.values()];
+check(
+  `las ${descValues.length} meta descriptions prerenderizadas son todas distintas`,
+  new Set(descValues).size === descValues.length,
+  `${descValues.length - new Set(descValues).size} repetidas`
+);
+
+// JSON-LD con datos reales: Service en fichas, Service+Offer en las de
+// marca, BarberShop en las homes y FAQPage en la landing.
+const sampleGlobal = jsonLdBlocks(readDistPage(stylePath(globalEntries[0].id)) ?? '');
+check(
+  'la ficha global trae JSON-LD Service con su nombre',
+  sampleGlobal.some((b) => b['@type'] === 'Service' && b.name === globalEntries[0].name)
+);
+const firstSlug = groups.brandHomes[0].replace(`${SITE_ORIGIN}/b/`, '');
+const firstPreset = findBrandPresetBySlug(firstSlug)!;
+const firstEntries = catalogEntries(resolveBrandCatalog(firstPreset.config));
+const sampleBrand = jsonLdBlocks(readDistPage(brandStylePath(firstSlug, firstEntries[0].id)) ?? '');
+const brandLd = sampleBrand.find((b) => b['@type'] === 'Service') as
+  | { offers?: { price?: string; priceCurrency?: string }; provider?: { name?: string } }
+  | undefined;
+check(
+  'la ficha de marca trae Service con Offer de su precio real y su BarberShop',
+  !!brandLd &&
+    brandLd.offers?.price === firstEntries[0].price.toFixed(2) &&
+    brandLd.offers?.priceCurrency === 'EUR' &&
+    brandLd.provider?.name === firstPreset.config.shopName
+);
+const sampleHome = jsonLdBlocks(readDistPage(`/b/${firstSlug}`) ?? '');
+check(
+  'la home de marca trae JSON-LD BarberShop con su dirección',
+  sampleHome.some(
+    (b) =>
+      b['@type'] === 'BarberShop' &&
+      b.name === firstPreset.config.shopName &&
+      (b.address as { streetAddress?: string } | undefined)?.streetAddress === firstPreset.config.shopAddress
+  )
+);
+const landingLd = jsonLdBlocks(landingHtml ?? '');
+const faqLd = landingLd.find((b) => b['@type'] === 'FAQPage') as
+  | { mainEntity?: { name: string }[] }
+  | undefined;
+check(
+  'la landing trae FAQPage con las preguntas literales de su FAQ',
+  !!faqLd &&
+    faqLd.mainEntity?.length === FOR_BARBERSHOPS_FAQ.length &&
+    faqLd.mainEntity[0]?.name === FOR_BARBERSHOPS_FAQ[0].question
+);
+check(
+  'ningún JSON-LD promete reseñas ni valoraciones inventadas',
+  [...sampleGlobal, ...sampleBrand, ...sampleHome, ...landingLd].every(
+    (b) => !('aggregateRating' in b) && !('review' in b)
+  )
+);
+
+// Enlazado interno: el pie de cada página prerenderizada enlaza a la
+// landing comercial (antes solo la enlazaba el pie de la home SPA).
+let footerLinkOk = true;
+for (const path of targetPaths) {
+  const html = readDistPage(path);
+  if (!html || !html.includes(`href="${FOR_BARBERSHOPS_PATH}"`)) {
+    footerLinkOk = false;
+    console.log(`    ✗ sin enlace a ${FOR_BARBERSHOPS_PATH}: ${path}`);
+  }
+}
+check(`${targetPaths.length} páginas enlazan a /para-barberias desde el pie`, footerLinkOk);
 
 console.log('== Lo que NO se prerenderiza ==');
 const homeHtml = readFileSync(join(distDir, 'index.html'), 'utf8');
