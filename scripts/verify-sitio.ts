@@ -305,6 +305,32 @@ async function main(): Promise<void> {
     }
     ok(`vercel.json cubre las ${SPA_ROUTES.length} rutas SPA`);
 
+    console.log('== Cabeceras de caché en vercel.json ==');
+    // Los assets de Vite llevan hash en el nombre: un año inmutable es
+    // seguro y es la mayor ganancia de caché del sitio. Las fotos de
+    // public/ conservan su nombre al sustituirse (p. ej. la del
+    // afeitado), así que su caché es de una semana, no inmutable.
+    const headerCfg = JSON.parse(readFileSync(join(repoRoot, 'vercel.json'), 'utf8')) as {
+      headers?: { source: string; headers: { key: string; value: string }[] }[];
+    };
+    const cacheOf = (source: string) =>
+      (headerCfg.headers ?? [])
+        .find((h) => h.source === source)
+        ?.headers.find((h) => h.key.toLowerCase() === 'cache-control')?.value;
+    const cacheExpectations: [string, string][] = [
+      ['/assets/(.*)', 'public, max-age=31536000, immutable'],
+      ['/cortes_pelo/(.*)', 'public, max-age=604800'],
+      ['/cortes_barba/(.*)', 'public, max-age=604800'],
+      ['/boutique/(.*)', 'public, max-age=604800'],
+      ['/embed.js', 'public, max-age=3600'],
+    ];
+    for (const [source, expected] of cacheExpectations) {
+      if (cacheOf(source) !== expected) {
+        fail('vercel.json', `cabecera de caché de ${source}: esperado «${expected}», encontrado «${cacheOf(source) ?? '—'}»`);
+      }
+    }
+    ok(`vercel.json declara la caché de assets, fotos y embed.js (${cacheExpectations.length} reglas)`);
+
     console.log('== API local ==');
     if (upApi) {
       const { status, body } = await get(`${API}/api/health`);

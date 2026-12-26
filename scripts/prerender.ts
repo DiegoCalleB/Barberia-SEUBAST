@@ -63,11 +63,13 @@ import {
   StyleCategory,
   STYLE_CATEGORY_LABELS,
   allGlobalStyles,
+  brandStyleDescription,
   brandStylePath,
   brandStylesIndexPath,
   brandsOfferingStyle,
   catalogEntries,
   findStyleEntry,
+  globalStyleDescription,
   mirrorUrlForStyle,
   stylePath,
   stylesIndexPath,
@@ -139,7 +141,7 @@ function pageShell(opts: {
   const themeAttrs = styleText
     ? `${opts.theme?.ambience ? ` data-ambience="${esc(opts.theme.ambience)}"` : ''} style="${esc(styleText)}"`
     : '';
-  return `<div class="min-h-screen bg-background flex flex-col"${themeAttrs}><header class="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-4"><div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="serif-display text-xl leading-tight text-on-surface truncate">${esc(opts.headerTitle)}</p><p class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant truncate">${esc(opts.headerSubtitle)}</p></div><nav class="flex items-center gap-4">${nav}</nav></div></header><main class="flex-1">${opts.children}</main><footer class="border-t border-outline-variant/15 px-4 sm:px-6 py-4 text-center"><p class="text-[11px] text-on-surface-variant">${esc(opts.footerText)}</p></footer></div>`;
+  return `<div class="min-h-screen bg-background flex flex-col"${themeAttrs}><header class="border-b border-outline-variant/15 bg-surface px-4 sm:px-6 py-4"><div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3"><div class="min-w-0"><p class="serif-display text-xl leading-tight text-on-surface truncate">${esc(opts.headerTitle)}</p><p class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant truncate">${esc(opts.headerSubtitle)}</p></div><nav class="flex items-center gap-4">${nav}</nav></div></header><main class="flex-1">${opts.children}</main><footer class="border-t border-outline-variant/15 px-4 sm:px-6 py-4 text-center"><p class="text-[11px] text-on-surface-variant">${esc(opts.footerText)}</p><p class="mt-1.5"><a href="${esc(FOR_BARBERSHOPS_PATH)}" class="text-[11px] font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors">¿Tienes una barbería?</a></p></footer></div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +209,72 @@ interface PrerenderPage {
   description: string;
   image: string;
   html: string;
+  // Datos estructurados (JSON-LD) construidos SOLO con datos reales
+  // del catálogo y del registro de marcas: precios y duraciones de la
+  // ficha, nombre y dirección de la barbería, y el FAQ literal de la
+  // landing. Nada de valoraciones, reseñas ni disponibilidad
+  // inventadas: lo que el dato no sostiene, no se declara.
+  jsonLd?: Record<string, unknown>[];
+}
+
+function serviceJsonLd(entry: CatalogStyleEntry): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Service',
+    name: entry.name,
+    description: entry.description,
+    serviceType: STYLE_CATEGORY_LABELS[entry.category],
+    ...(entry.image ? { image: absoluteUrl(entry.image) } : {}),
+  };
+}
+
+function brandServiceJsonLd(
+  entry: CatalogStyleEntry,
+  brand: { shopName: string; shopAddress: string },
+  slug: string
+): Record<string, unknown> {
+  return {
+    ...serviceJsonLd(entry),
+    provider: {
+      '@type': 'BarberShop',
+      name: brand.shopName,
+      url: `${SITE_ORIGIN}/b/${slug}`,
+      address: { '@type': 'PostalAddress', streetAddress: brand.shopAddress },
+    },
+    offers: {
+      '@type': 'Offer',
+      price: entry.price.toFixed(2),
+      priceCurrency: 'EUR',
+    },
+  };
+}
+
+function brandHomeJsonLd(
+  brand: { shopName: string; shopSubtitle: string; shopAddress: string },
+  slug: string,
+  image: string
+): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BarberShop',
+    name: brand.shopName,
+    description: brand.shopSubtitle,
+    url: `${SITE_ORIGIN}/b/${slug}`,
+    address: { '@type': 'PostalAddress', streetAddress: brand.shopAddress },
+    ...(image ? { image: absoluteUrl(image) } : {}),
+  };
+}
+
+function landingFaqJsonLd(): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: FOR_BARBERSHOPS_FAQ.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: { '@type': 'Answer', text: item.answer },
+    })),
+  };
 }
 
 function globalPages(): PrerenderPage[] {
@@ -248,8 +316,9 @@ function globalPages(): PrerenderPage[] {
     pages.push({
       path: stylePath(entry.id),
       title: `${entry.name} · ${PRODUCT_NAME}`,
-      description: entry.description,
+      description: globalStyleDescription(entry),
       image: entry.image,
+      jsonLd: [serviceJsonLd(entry)],
       html: pageShell({
         headerTitle: PRODUCT_NAME,
         headerSubtitle: 'Ficha de estilo',
@@ -308,8 +377,9 @@ function brandPages(): PrerenderPage[] {
       pages.push({
         path: brandStylePath(preset.slug, entry.id),
         title: `${entry.name} en ${brand.shopName} · ${PRODUCT_NAME}`,
-        description: entry.description,
+        description: brandStyleDescription(entry, brand),
         image: entry.image,
+        jsonLd: [brandServiceJsonLd(entry, brand, preset.slug)],
         html: pageShell({
           headerTitle: brand.shopName,
           headerSubtitle: brand.shopSubtitle,
@@ -371,6 +441,7 @@ function brandHomePages(): PrerenderPage[] {
       title: `${brand.shopName} · ${PRODUCT_NAME}`,
       description: `${brand.shopSubtitle}. ${brand.shopDistrict} — ${brand.shopAddress}. Consulta sus servicios con precio y pruébate un look con IA antes de sentarte en el sillón.`,
       image: entries[0]?.image ?? '',
+      jsonLd: [brandHomeJsonLd(brand, preset.slug, entries[0]?.image ?? '')],
       html: pageShell({
         headerTitle: brand.shopName,
         headerSubtitle: brand.shopSubtitle,
@@ -456,6 +527,7 @@ function landingPages(): PrerenderPage[] {
       title: FOR_BARBERSHOPS_TITLE,
       description: FOR_BARBERSHOPS_DESCRIPTION,
       image: '',
+      jsonLd: [landingFaqJsonLd()],
       html: pageShell({
         headerTitle: PRODUCT_NAME,
         headerSubtitle: 'Para barberías',
@@ -487,11 +559,36 @@ function buildPageHtml(template: string, page: PrerenderPage): string {
     /<meta property="og:description" content="[\s\S]*?" \/>/,
     `<meta property="og:description" content="${esc(page.description)}" />`
   );
+  // Twitter Card: la plantilla trae la base de la home; en las
+  // páginas prerenderizadas se SUSTITUYE por la de la página (espejo
+  // de su title/description), no se duplica.
+  html = html.replace(
+    /<meta name="twitter:card" content="[\s\S]*?" \/>/,
+    `<meta name="twitter:card" content="${page.image ? 'summary_large_image' : 'summary'}" />`
+  );
+  html = html.replace(
+    /<meta name="twitter:title" content="[\s\S]*?" \/>/,
+    `<meta name="twitter:title" content="${esc(page.title)}" />`
+  );
+  html = html.replace(
+    /<meta name="twitter:description" content="[\s\S]*?" \/>/,
+    `<meta name="twitter:description" content="${esc(page.description)}" />`
+  );
 
+  const jsonLdScripts = (page.jsonLd ?? [])
+    .map(
+      (data) =>
+        `    <script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`
+    )
+    .join('\n');
   const extraHead = [
     `    <link rel="canonical" href="${esc(`${SITE_ORIGIN}${page.path}`)}" />`,
     `    <meta property="og:url" content="${esc(`${SITE_ORIGIN}${page.path}`)}" />`,
     page.image ? `    <meta property="og:image" content="${esc(absoluteUrl(page.image))}" />` : '',
+    // La twitter:image no existe en la plantilla base: se añade aquí
+    // (card/title/description van sustituidos arriba, no duplicados).
+    page.image ? `    <meta name="twitter:image" content="${esc(absoluteUrl(page.image))}" />` : '',
+    jsonLdScripts,
   ]
     .filter(Boolean)
     .join('\n');
