@@ -86,6 +86,13 @@ La barbería pega **una sola línea** en su web y le aparece un botón fijo «Pr
 
 **Pensada para embeberse y para ser la web de quien no tiene.** La ruta `/b/<slug>` es la mini-web de la barbería (su marca, su catálogo, su WhatsApp, su carta): vale como página para quien no tiene web, enlazable desde su ficha de Google o su Instagram. Por eso las rutas de la app permiten el enmarcado desde cualquier dominio: el servidor envía `Content-Security-Policy: frame-ancestors *` en las rutas de la app (nunca en `/api/*`) y no envía `X-Frame-Options`; `vercel.json` declara la misma cabecera para `/`, `/b/:slug` y `/embed/:slug` en el despliegue de Vercel. Es una decisión deliberada: dentro de la app no ocurre ninguna acción sensible (la reserva sale hacia WhatsApp o Fresha).
 
+## Tests
+
+Dos capas, con papeles distintos:
+
+- **Tests unitarios** (`npm test`, Vitest, carpeta `tests/`): la lógica pura crítica de `src/lib` aislada por módulo — resolución del catálogo por marca, temas (saneado y WCAG), overrides de catálogo y de marca, cola de espera, resolución del estilo de reserva, mensaje de WhatsApp, recordatorio de mantenimiento y descripciones/rutas de las fichas. Se ejecutan en cada cambio; la funcionalidad nueva que toque lógica crítica nace con sus tests.
+- **Verificaciones de humo/integración** (`npx tsx scripts/verify-*.ts`): comprueban el cableado entre piezas, leen fuentes y barren el sitio construido/servido (enlaces, prerender, rutas). Complementan a los unitarios, no los sustituyen.
+
 ## CI
 
 GitHub Actions (`.github/workflows/ci.yml`) ejecuta en cada push y pull request: `npm ci`, `npm run typecheck` y `npm run build`.
