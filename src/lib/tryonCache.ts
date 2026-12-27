@@ -172,18 +172,27 @@ async function storeAll(): Promise<CacheEntry[]> {
   return Array.from(memoryStore.values());
 }
 
+// Tamaño de una entrada a efectos de la poda: una entrada dañada o de
+// una versión antigua puede traer un size que no es un número finito;
+// cuenta como 0. Sin este saneado, un solo size corrupto volvía el
+// total NaN y la poda vaciaba la caché entera (hallazgo de los tests
+// de la capa DOM, 27 dic).
+function entrySize(entry: CacheEntry): number {
+  return typeof entry.size === 'number' && Number.isFinite(entry.size) ? entry.size : 0;
+}
+
 // Poda LRU sencilla: fuera las entradas menos usadas recientemente hasta
 // quedar dentro del número máximo de looks y del tamaño total máximo.
 async function pruneCache(): Promise<void> {
   const entries = await storeAll();
-  let totalSize = entries.reduce((acc, e) => acc + e.size, 0);
+  let totalSize = entries.reduce((acc, e) => acc + entrySize(e), 0);
   if (entries.length <= MAX_CACHE_ENTRIES && totalSize <= MAX_CACHE_TOTAL_SIZE) return;
   const byLeastUsed = [...entries].sort((a, b) => a.lastUsedAt - b.lastUsedAt);
   let remaining = entries.length;
   for (const entry of byLeastUsed) {
     if (remaining <= MAX_CACHE_ENTRIES && totalSize <= MAX_CACHE_TOTAL_SIZE) break;
     await storeDelete(entry.key);
-    totalSize -= entry.size;
+    totalSize -= entrySize(entry);
     remaining -= 1;
   }
 }
@@ -191,6 +200,13 @@ async function pruneCache(): Promise<void> {
 export async function getCachedTryOn(key: string): Promise<string | null> {
   const entry = await storeGet(key);
   if (!entry) return null;
+  if (typeof entry.imageUrl !== 'string') {
+    // Entrada dañada o de una versión antigua: se borra y cuenta como
+    // no encontrada, en vez de devolver undefined a quien espera
+    // string | null (hallazgo de los tests de la capa DOM, 27 dic).
+    void storeDelete(key);
+    return null;
+  }
   // Actualiza el último uso para la poda LRU (sin bloquear al llamante).
   void storePut({ ...entry, lastUsedAt: Date.now() });
   return entry.imageUrl;

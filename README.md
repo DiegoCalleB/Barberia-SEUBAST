@@ -88,9 +88,11 @@ La barbería pega **una sola línea** en su web y le aparece un botón fijo «Pr
 
 ## Tests
 
-Dos capas, con papeles distintos:
+Tres capas de unitarios y una de humo, con papeles distintos:
 
 - **Tests unitarios** (`npm test`, Vitest, carpeta `tests/`): la lógica pura crítica de `src/lib` aislada por módulo — resolución del catálogo por marca, temas (saneado y WCAG), overrides de catálogo y de marca, cola de espera, resolución del estilo de reserva, mensaje de WhatsApp, recordatorio de mantenimiento y descripciones/rutas de las fichas. Se ejecutan en cada cambio; la funcionalidad nueva que toque lógica crítica nace con sus tests.
+- **Tests de API** (`tests/api-*.test.ts`, dentro del mismo `npm test`): la guarda de las rutas de IA (rate limit por IP con su ventana, control de origen) y los handlers del estilista con Gemini **simulado** por un doble — validaciones 400/413, método 405, camino feliz y errores humanos sin filtrar detalle interno. Nunca se hace una llamada real al modelo.
+- **Tests DOM** (`tests/dom-*.test.ts`, jsdom + fake-indexeddb, dentro del mismo `npm test`): la caché de looks del try-on sobre IndexedDB (guardar/recuperar, poda LRU de 24 y por tamaño, datos corruptos, deduplicación de generaciones) y el hook `useBrandOverrides`. Los componentes visuales completos quedan fuera de esta capa a propósito.
 - **Verificaciones de humo/integración** (`npx tsx scripts/verify-*.ts`): comprueban el cableado entre piezas, leen fuentes y barren el sitio construido/servido (enlaces, prerender, rutas). Complementan a los unitarios, no los sustituyen.
 
 ## CI
