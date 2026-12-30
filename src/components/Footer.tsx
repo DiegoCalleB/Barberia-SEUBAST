@@ -39,7 +39,7 @@ export function Footer({ onOpenB2BDemo }: { onOpenB2BDemo?: (tab?: B2BTabId) => 
               </button>
               <button
                 onClick={() => onOpenB2BDemo('qr')}
-                className="font-label uppercase tracking-wider text-primary hover:underline font-bold"
+                className="font-label uppercase tracking-wider text-primary-text hover:underline font-bold"
               >
                 Cartel QR
               </button>

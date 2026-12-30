@@ -386,7 +386,7 @@ export function B2BDemoModal({ isOpen, initialTab = 'branding', onClose, onTrigg
                   <div className="flex items-center gap-3.5">
                     <div className="w-12 h-12 rounded-xl bg-surface-container-high border border-primary/30 flex items-center justify-center overflow-hidden shrink-0">
                       {brand.shopLogoUrl ? (
-                        <img src={brand.shopLogoUrl} alt="Logo local" className="w-full h-full object-contain p-1" />
+                        <img src={brand.shopLogoUrl} alt={`Logo de ${brand.shopName}`} className="w-full h-full object-contain p-1" />
                       ) : (
                         <Building2 size={20} className="text-primary" />
                       )}

@@ -130,7 +130,7 @@ export function WaitQueueBand() {
   ];
 
   return (
-    <section aria-label="Espera y cola" className="bg-surface border-b border-outline-variant/15">
+    <section aria-label="Espera y cola" className="mt-[68px] md:mt-[76px] bg-surface border-b border-outline-variant/15">
       <div className="container mx-auto px-4 sm:px-6 max-w-7xl py-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-start gap-3 min-w-0">
           <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">

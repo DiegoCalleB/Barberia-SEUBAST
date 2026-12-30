@@ -11,6 +11,7 @@
   --color-primary: #e9c176;
   --color-primary-container: #c5a059;
   --color-on-primary: #412d00;
+  --color-primary-text: #f1d9aa;
   --color-surface: #131313;
   --color-surface-container: #201f1f;
   --color-surface-container-low: #1c1b1b;
@@ -25,6 +26,21 @@
 @layer base {
   body {
     @apply bg-background text-on-background font-body;
+  }
+
+  /* Foco de teclado visible en toda la app (antes no había ni una
+     regla :focus-visible: con ratón no se nota, con tabulador sí). */
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  /* Ningún elemento decorativo o fila ancha debe crear scroll
+     horizontal: en la demo incrustada (iframe) un desborde lateral
+     se ve como contenido cortado a la derecha. */
+  html,
+  body {
+    overflow-x: clip;
   }
 
   .serif-display {

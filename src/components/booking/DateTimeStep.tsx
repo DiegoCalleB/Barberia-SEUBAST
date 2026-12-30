@@ -29,7 +29,7 @@ export function DateTimeStep(props: DateTimeStepProps) {
         <h3 className="font-label uppercase tracking-widest text-xs text-primary mb-4 flex items-center gap-2">
           <Calendar size={16} /> Día Preferido
         </h3>
-        <div className="flex overflow-x-auto gap-3 pb-4 [scrollbar-width:none] snap-x">
+        <div className="flex overflow-x-auto gap-3 pb-4 [scrollbar-width:thin] snap-x">
           {availableDays.map((date, i) => (
             <button
               key={i}

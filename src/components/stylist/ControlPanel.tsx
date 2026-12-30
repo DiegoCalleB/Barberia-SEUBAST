@@ -177,7 +177,7 @@ export function ControlPanel(props: ControlPanelProps) {
             }`}
           >
             <Scissors size={13} />
-            <span>Catálogo</span>
+            <span className="truncate">Catálogo</span>
           </button>
           <button
             onClick={() => setActivePanelTab('pro')}
@@ -188,7 +188,7 @@ export function ControlPanel(props: ControlPanelProps) {
             }`}
           >
             <Sparkles size={13} />
-            <span>Asesoría IA</span>
+            <span className="truncate">Asesoría IA</span>
           </button>
           <button
             onClick={() => setActivePanelTab('reference')}
@@ -199,7 +199,7 @@ export function ControlPanel(props: ControlPanelProps) {
             }`}
           >
             <ImagePlus size={13} />
-            <span>Foto Ref.</span>
+            <span className="truncate">Foto Ref.</span>
           </button>
         </div>
 
@@ -207,13 +207,13 @@ export function ControlPanel(props: ControlPanelProps) {
         {activePanelTab === 'catalog' && (
           <div className="space-y-3.5">
             {/* Category Switch + Live Price/Duration */}
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1 bg-surface p-1 rounded-lg border border-outline-variant/15">
                 {(['both', 'hair', 'beard'] as const).map((cat) => (
                   <button
                     key={cat}
                     onClick={() => handleCategoryChange(cat)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-label uppercase tracking-wider font-bold transition-all ${
+                    className={`px-2.5 py-1 rounded-md text-[10px] font-label uppercase tracking-wider font-bold transition-all whitespace-nowrap ${
                       category === cat
                         ? 'bg-primary/20 text-primary'
                         : 'text-on-surface-variant hover:text-on-surface'
@@ -283,7 +283,7 @@ export function ControlPanel(props: ControlPanelProps) {
                                 : 'bg-surface border-outline-variant/15 text-on-surface'
                             }`}
                           >
-                            <span className="block text-[10px] font-bold leading-tight truncate">
+                            <span className="block text-[10px] font-bold leading-tight line-clamp-2">
                               {style.name.split('/')[0].trim()}
                             </span>
                           </div>
@@ -340,7 +340,7 @@ export function ControlPanel(props: ControlPanelProps) {
                                 : 'bg-surface border-outline-variant/15 text-on-surface'
                             }`}
                           >
-                            <span className="block text-[10px] font-bold leading-tight truncate">
+                            <span className="block text-[10px] font-bold leading-tight line-clamp-2">
                               {style.name.split('/')[0].trim()}
                             </span>
                           </div>

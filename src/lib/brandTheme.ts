@@ -197,7 +197,11 @@ export function relativeLuminance(hex: string): number {
 }
 
 export function readableInkOn(hex: string): string {
-  return relativeLuminance(hex) > 0.35 ? '#2A1F05' : '#FFFFFF';
+  // Umbral 0,19 (antes 0,35): con el antiguo, el naranja urbano y el
+  // bronce recibían tinta blanca a 3,7:1 y 3,1:1 — ilegible. Con 0,19
+  // reciben la oscura a 5,0:1 y 6,0:1; rojos y azules siguen con
+  // blanca (5,4:1 y 6,1:1). Verificado en tests/brandTheme.test.ts.
+  return relativeLuminance(hex) > 0.19 ? '#1A1206' : '#FFFFFF';
 }
 
 // ---------------------------------------------------------------------------
@@ -215,6 +219,10 @@ export function brandThemeCssVars(theme: BrandTheme | null | undefined): Record<
     '--color-primary': accent,
     '--color-primary-container': shade(accent, 0.18),
     '--color-on-primary': readableInkOn(accent),
+    // El acento como TEXTO pequeño sobre el fondo oscuro: el crudo no
+    // llega a 4,5:1 en rojos y azules (3,4:1 y 3,0:1); aclarado un
+    // 38 % hacia blanco pasa a ~6,6:1 sin cambiar de familia.
+    '--color-primary-text': shade(accent, -0.38),
   };
   if (theme!.ambience) {
     vars['--font-headline'] = AMBIENCE_META[theme!.ambience].headlineFont;

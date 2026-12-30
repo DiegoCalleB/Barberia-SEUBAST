@@ -34,7 +34,7 @@ export function StyleStep(props: StyleStepProps) {
         Selecciona el estilo que deseas realizarte. Generaremos la nota técnica para que quede registrada en tu cita de Fresha.
       </p>
 
-      <div className="flex overflow-x-auto gap-4 border-b border-outline-variant/20 mb-4 pb-2 [scrollbar-width:none]">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-outline-variant/20 mb-4 pb-2">
         <button
           onClick={() => setStyleCategory('hair')}
           className={`pb-2 font-label uppercase tracking-widest text-xs whitespace-nowrap transition-colors ${

@@ -732,20 +732,22 @@ function BarberPanelForBrand({
 function AgendaRow({ item }: { item: AgendaItem }) {
   const isQueue = item.kind === 'cola';
   return (
-    <div className="flex items-center gap-4 px-5 py-4">
-      <span className="serif-display text-xl text-on-surface tabular-nums w-16 shrink-0">
-        {item.timeLabel}
-      </span>
-      <div className="flex-1 min-w-0">
-        <p className="font-body text-sm text-on-surface font-bold truncate">{item.name}</p>
-        <p className="text-xs text-on-surface-variant truncate">{item.styleName}</p>
+    <div className="flex flex-col gap-1.5 px-5 py-4 sm:flex-row sm:items-center sm:gap-4">
+      <div className="flex items-center gap-4 min-w-0">
+        <span className="serif-display text-xl text-on-surface tabular-nums w-16 shrink-0">
+          {item.timeLabel}
+        </span>
+        <div className="flex-1 min-w-0">
+          <p className="font-body text-sm text-on-surface font-bold truncate">{item.name}</p>
+          <p className="text-xs text-on-surface-variant truncate">{item.styleName}</p>
+        </div>
       </div>
       {isQueue ? (
-        <span className="shrink-0 bg-primary text-on-primary px-3 py-1.5 rounded-full text-[11px] font-label uppercase tracking-wider font-bold">
+        <span className="self-start sm:self-auto shrink-0 bg-primary text-on-primary px-3 py-1.5 rounded-full text-[11px] font-label uppercase tracking-wider font-bold">
           En la cola ahora
         </span>
       ) : (
-        <span className="shrink-0 bg-surface-container-high text-on-surface-variant px-3 py-1.5 rounded-full text-[11px] font-label uppercase tracking-wider font-bold">
+        <span className="self-start sm:self-auto shrink-0 bg-surface-container-high text-on-surface-variant px-3 py-1.5 rounded-full text-[11px] font-label uppercase tracking-wider font-bold">
           Reserva · {ORIGIN_LABELS[item.origin || 'web']}
         </span>
       )}

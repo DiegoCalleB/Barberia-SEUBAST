@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ACCENT_PALETTE,
   AMBIENCE_META,
   brandThemeCssVars,
   brandThemeStyleText,
@@ -127,17 +128,45 @@ describe('color: luminancia WCAG y tinta legible', () => {
   });
 
   it('sobre claros va tinta oscura; sobre oscuros, blanca', () => {
-    expect(readableInkOn('#FFFFFF')).toBe('#2A1F05');
-    expect(readableInkOn('#C9A227')).toBe('#2A1F05'); // oro viejo
-    expect(readableInkOn('#CFC9BE')).toBe('#2A1F05'); // piedra
+    expect(readableInkOn('#FFFFFF')).toBe('#1A1206');
+    expect(readableInkOn('#C9A227')).toBe('#1A1206'); // oro viejo
+    expect(readableInkOn('#CFC9BE')).toBe('#1A1206'); // piedra
     expect(readableInkOn('#000000')).toBe('#FFFFFF');
     expect(readableInkOn('#C0392B')).toBe('#FFFFFF'); // rojo barbero
     expect(readableInkOn('#2F6690')).toBe('#FFFFFF'); // azul acero
   });
 
+  it('naranja urbano y bronce reciben tinta oscura (con el umbral antiguo llevaban blanca a 3,7:1 y 3,1:1)', () => {
+    expect(readableInkOn('#E4572E')).toBe('#1A1206'); // Malasaña
+    expect(readableInkOn('#B08D57')).toBe('#1A1206'); // Triana
+  });
+
   it('toda la paleta curada produce una tinta definida', () => {
     for (const hex of ['#E9C176', '#B08D57', '#E4572E', '#386641']) {
-      expect(['#2A1F05', '#FFFFFF']).toContain(readableInkOn(hex));
+      expect(['#1A1206', '#FFFFFF']).toContain(readableInkOn(hex));
+    }
+  });
+
+  // Contraste WCAG entre dos colores a partir de la luminancia del
+  // propio módulo: la tinta sobre el acento (botones) y el acento
+  // aclarado como texto sobre el fondo oscuro de la app deben pasar
+  // 4,5:1 en TODA la paleta curada, no solo en los ejemplos.
+  const contrast = (a: string, b: string) => {
+    const la = relativeLuminance(a);
+    const lb = relativeLuminance(b);
+    const [hi, lo] = la >= lb ? [la, lb] : [lb, la];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it('contraste ≥ 4,5:1 de la tinta sobre cada acento de la paleta', () => {
+    for (const { hex } of ACCENT_PALETTE) {
+      expect(contrast(readableInkOn(hex), hex)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('contraste ≥ 4,5:1 del acento aclarado (primary-text) sobre el fondo', () => {
+    for (const { hex } of ACCENT_PALETTE) {
+      expect(contrast(shade(hex, -0.38), '#131313')).toBeGreaterThanOrEqual(4.5);
     }
   });
 });
@@ -167,7 +196,8 @@ describe('brandThemeCssVars / brandThemeStyleText', () => {
     const vars = brandThemeCssVars({ accent: '#C9A227' });
     expect(vars?.['--color-primary']).toBe('#C9A227');
     expect(vars?.['--color-primary-container']).toBe(shade('#C9A227', 0.18));
-    expect(vars?.['--color-on-primary']).toBe('#2A1F05');
+    expect(vars?.['--color-on-primary']).toBe('#1A1206');
+    expect(vars?.['--color-primary-text']).toBe(shade('#C9A227', -0.38));
     expect(vars?.['--font-headline']).toBeUndefined();
   });
 

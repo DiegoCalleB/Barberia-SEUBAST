@@ -70,6 +70,7 @@ export function BarberCardModal(props: BarberCardModalProps) {
               </div>
               <button
                 onClick={() => setShowBarberCardModal(false)}
+                aria-label="Cerrar ficha del barbero"
                 className="p-2 text-on-surface-variant hover:text-primary transition-colors"
               >
                 <X size={24} />
@@ -80,7 +81,7 @@ export function BarberCardModal(props: BarberCardModalProps) {
               {image && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-outline-variant/20 bg-black">
-                    <img src={image} alt="Antes" className="w-full h-full object-cover" />
+                    <img src={image} alt="Tu foto actual, antes del cambio de look" className="w-full h-full object-cover" />
                     <span className="absolute top-3 left-3 bg-black/75 text-white px-3 py-1 rounded text-xs font-label uppercase tracking-wider">
                       Estado Inicial
                     </span>
@@ -88,7 +89,7 @@ export function BarberCardModal(props: BarberCardModalProps) {
                   <div className="relative aspect-[4/5] rounded-xl overflow-hidden border-2 border-primary bg-black">
                     <img
                       src={activeGeneratedImage || image}
-                      alt="Resultado Objetivo"
+                      alt="Look objetivo generado por IA sobre tu foto"
                       className="w-full h-full object-cover"
                     />
                     <span className="absolute top-3 left-3 bg-primary text-on-primary px-3 py-1 rounded text-xs font-label uppercase tracking-wider font-bold">

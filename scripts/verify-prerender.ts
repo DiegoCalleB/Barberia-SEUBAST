@@ -109,6 +109,32 @@ check(
   missingFlat.length > 0 ? `faltan: ${missingFlat.slice(0, 5).join(', ')}` : undefined
 );
 
+console.log('== Accesibilidad estructural de cada página prerenderizada ==');
+{
+  // Guardia de la auditoría de calidad (dic 2026): cada página
+  // prerenderizada lleva exactamente un <h1> y un <main>, el documento
+  // declara lang="es" y ninguna imagen va sin alt con texto. La
+  // cáscara SPA (dist/index.html) no entra: no es una página
+  // prerenderizada.
+  const sinUnH1: string[] = [];
+  const sinUnMain: string[] = [];
+  const sinLang: string[] = [];
+  const imgSinAlt: string[] = [];
+  for (const path of targetPaths) {
+    const html = readDistPage(path);
+    if (html === null) continue;
+    if ((html.match(/<h1[\s>]/g) ?? []).length !== 1) sinUnH1.push(path);
+    if ((html.match(/<main[\s>]/g) ?? []).length !== 1) sinUnMain.push(path);
+    if (!html.includes('<html lang="es"')) sinLang.push(path);
+    const imgs = html.match(/<img[^>]*>/g) ?? [];
+    if (imgs.some((tag) => !/alt="[^"]+"/.test(tag))) imgSinAlt.push(path);
+  }
+  check('un solo <h1> por página', sinUnH1.length === 0, sinUnH1.slice(0, 5).join(', '));
+  check('un solo <main> por página', sinUnMain.length === 0, sinUnMain.slice(0, 5).join(', '));
+  check('<html lang="es"> en todas', sinLang.length === 0, sinLang.slice(0, 5).join(', '));
+  check('ningún <img> sin alt con texto', imgSinAlt.length === 0, imgSinAlt.slice(0, 5).join(', '));
+}
+
 console.log('== Fichas globales: contenido en el HTML, sin JS ==');
 const globalEntries = allGlobalStyles();
 let globalOk = true;

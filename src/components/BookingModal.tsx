@@ -442,6 +442,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
               </button>
               <button
                 onClick={onClose}
+                aria-label="Cerrar reserva"
                 className="text-on-surface-variant hover:text-primary transition-colors p-2"
               >
                 <X size={24} />
@@ -484,7 +485,7 @@ export function BookingModal({ isOpen, onClose, initialStyleId, initialExtraIds 
           </AnimatePresence>
 
           {/* Content */}
-          <div className="p-6 overflow-y-auto flex-grow [scrollbar-width:thin]">
+          <div className="p-6 pb-12 overflow-y-auto flex-grow [scrollbar-width:thin]">
             <AnimatePresence mode="wait">
               {step === 'select-service' && (
                 <ServiceStep
