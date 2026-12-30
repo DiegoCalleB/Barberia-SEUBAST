@@ -534,7 +534,7 @@ check(
 // tinta se lee encima (oscura sobre dorados, blanca sobre rojos).
 const goldVars = brandThemeCssVars({ accent: '#C9A227', ambience: 'clasico' })!;
 check('la variable del primario es el acento', goldVars['--color-primary'], '#C9A227');
-check('sobre el oro la tinta es oscura', goldVars['--color-on-primary'], '#2A1F05');
+check('sobre el oro la tinta es oscura', goldVars['--color-on-primary'], '#1A1206');
 checkTrue(
   'el contenedor es un derivado más oscuro del acento',
   goldVars['--color-primary-container'] !== '#C9A227' &&

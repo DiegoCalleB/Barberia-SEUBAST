@@ -153,7 +153,7 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopSubtitle: 'Alta Barbería · Barrio de Salamanca',
       shopDistrict: 'Barrio de Salamanca · Madrid',
       shopAddress: 'C. de Claudio Coello, 48 · 28001 Madrid',
-      shopWhatsapp: '+34 611 000 000',
+      shopWhatsapp: '+34 611 000 007',
       shopLogoUrl: null,
       // Alta barbería de barrio premium: pack clásica.
       catalog: CATALOG_PACKS.clasica.catalog,
@@ -169,7 +169,7 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopSubtitle: 'Urban Grooming & Fade Studio',
       shopDistrict: 'Malasaña · Madrid Centro',
       shopAddress: 'C. del Pez, 24 · 28004 Madrid',
-      shopWhatsapp: '+34 611 000 000',
+      shopWhatsapp: '+34 611 000 008',
       shopLogoUrl: null,
       // Estudio urbano de degradados: pack urbana.
       catalog: CATALOG_PACKS.urbana.catalog,
@@ -185,7 +185,7 @@ export const BRAND_PRESETS: BrandPreset[] = [
       shopSubtitle: 'Barbería Clásica y Tendencias',
       shopDistrict: 'Chamberí · Ponzano, Madrid',
       shopAddress: 'C. de Ponzano, 52 · 28003 Madrid',
-      shopWhatsapp: '+34 611 000 000',
+      shopWhatsapp: '+34 611 000 009',
       shopLogoUrl: null,
       // «Clásica y Tendencias» en una calle de público mixto como Ponzano:
       // pack unisex/tendencias (sin barbas largas, foco en corte y flow).

@@ -241,6 +241,12 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen bg-background flex flex-col" onClick={handleOpenBooking}>
+        <a
+          href="#contenido"
+          className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:bg-primary focus:text-on-primary focus:px-4 focus:py-2 focus:rounded-lg font-label text-xs uppercase tracking-wider font-bold"
+        >
+          Saltar al contenido
+        </a>
         <Navbar onOpenB2BDemo={openB2BModal} />
 
         {/* Espera en vivo y cola desde casa (Fase 9): banda de la
@@ -248,7 +254,7 @@ export default function App() {
             y las fichas de estilos no la llevan (son otras rutas). */}
         <WaitQueueBand />
 
-        <main className="flex-1">
+        <main id="contenido" className="flex-1">
           <AIStylist
             onBookStyle={handleAIStyleBooking}
             onOpenB2BDemo={openB2BModal}
@@ -266,6 +272,8 @@ export default function App() {
               </a>
               <button
                 onClick={() => setShowPriceMenu(!showPriceMenu)}
+                aria-expanded={showPriceMenu}
+                aria-controls="carta-servicios"
                 className="text-xs font-label uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors flex items-center gap-2 py-2 px-4 rounded-lg"
               >
                 <span>{showPriceMenu ? 'Ocultar Carta de Servicios y Precios' : 'Ver Carta de Servicios y Precios'}</span>
@@ -278,9 +286,11 @@ export default function App() {
           </div>
 
           {showPriceMenu && (
-            <React.Suspense fallback={null}>
-              <Menu />
-            </React.Suspense>
+            <div id="carta-servicios">
+              <React.Suspense fallback={null}>
+                <Menu />
+              </React.Suspense>
+            </div>
           )}
         </main>
 

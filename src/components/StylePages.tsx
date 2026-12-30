@@ -153,7 +153,7 @@ function StyleCard({ entry, href }: { entry: CatalogStyleEntry; href: string }) 
         <div className="absolute inset-0 bg-black/20 group-hover:bg-black/0 transition-colors duration-500 z-10" />
         <img
           src={entry.image}
-          alt={entry.name}
+          alt={`${entry.name} — ${STYLE_CATEGORY_LABELS[entry.category]}`}
           loading="lazy"
           className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-700"
           referrerPolicy="no-referrer"
@@ -191,7 +191,7 @@ function StylesIndexView({
     <section className="py-12 md:py-20 bg-surface-container-lowest">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12">
         <div className="text-center mb-12 md:mb-16">
-          <span className="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">
+          <span className="text-primary-text font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">
             Catálogo de estilos
           </span>
           <h1 className="serif-display text-3xl md:text-5xl font-bold mb-4">{heading}</h1>
@@ -256,7 +256,7 @@ function StyleDetailView({
           <div className="relative overflow-hidden rounded-lg aspect-[4/5] bg-black">
             <img
               src={entry.image}
-              alt={entry.name}
+              alt={`${entry.name} — ${STYLE_CATEGORY_LABELS[entry.category]}`}
               fetchPriority="high"
               className="w-full h-full object-cover"
               referrerPolicy="no-referrer"
@@ -270,7 +270,7 @@ function StyleDetailView({
           </div>
 
           <div>
-            <span className="text-primary font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">
+            <span className="text-primary-text font-label uppercase tracking-[0.3em] text-[10px] md:text-xs mb-3 block">
               {STYLE_CATEGORY_LABELS[entry.category]}
             </span>
             <h1 className="serif-display text-3xl md:text-5xl font-bold mb-4">{entry.name}</h1>

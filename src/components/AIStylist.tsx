@@ -898,7 +898,12 @@ export function AIStylist({
       sourceImage = capturePhotoFromVideo();
     }
     if (!sourceImage) {
+      // Sin foto no hay análisis posible: se abre la cámara Y se dice
+      // en voz alta qué falta. Antes esto volvía en silencio y, si la
+      // cámara no podía abrirse (iframe sin permiso, sin dispositivo),
+      // el botón parecía muerto: no pasaba nada visible.
       startCamera(false);
+      setGenerationError('Para recomendarte un look primero necesito tu foto: hazte una con la cámara o elige una de tu galería.');
       return;
     }
 
@@ -952,7 +957,10 @@ export function AIStylist({
       sourceImage = capturePhotoFromVideo();
     }
     if (!sourceImage) {
+      // Igual que en el análisis: cámara abierta Y aviso visible de
+      // que falta la foto; el silencio anterior parecía un botón roto.
       startCamera(false);
+      setGenerationError('Para verte con un look primero necesito tu foto: hazte una con la cámara o elige una de tu galería.');
       return;
     }
     // Época de la foto DESPUÉS de resolverla (capturar desde la cámara la
