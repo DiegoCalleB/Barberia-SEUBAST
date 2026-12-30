@@ -166,11 +166,17 @@ export function ControlPanel(props: ControlPanelProps) {
   return (
     <div className="lg:col-span-5 space-y-4">
       <div className="bg-surface-container-high p-4 sm:p-5 rounded-2xl border border-outline-variant/20 shadow-lg space-y-4">
-        {/* Top 3-Tab Mode Selector: Catálogo | Asesoría IA | Foto Ref. */}
+        {/* Top 3-Tab Mode Selector: Catálogo | Asesoría IA | Foto Ref.
+            En móvil las etiquetas van más compactas (10px, sin
+            tracking extra, px-1.5): a ~400px «Asesoría IA» entraba
+            con cero
+            holgura y se truncaba («ASESORÍ…») en cuanto el navegador
+            inflaba un poco el texto. El truncate del span queda solo
+            como red final, no como mecanismo visible. */}
         <div className="grid grid-cols-3 gap-1 bg-surface p-1 rounded-xl border border-outline-variant/20">
           <button
             onClick={() => setActivePanelTab('catalog')}
-            className={`py-2 px-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-1.5 sm:px-2 rounded-lg text-[10px] sm:text-[11px] font-label uppercase tracking-normal sm:tracking-wider font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
               activePanelTab === 'catalog'
                 ? 'bg-primary text-on-primary shadow'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -181,7 +187,7 @@ export function ControlPanel(props: ControlPanelProps) {
           </button>
           <button
             onClick={() => setActivePanelTab('pro')}
-            className={`py-2 px-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-1.5 sm:px-2 rounded-lg text-[10px] sm:text-[11px] font-label uppercase tracking-normal sm:tracking-wider font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
               activePanelTab === 'pro'
                 ? 'bg-primary text-on-primary shadow'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -192,7 +198,7 @@ export function ControlPanel(props: ControlPanelProps) {
           </button>
           <button
             onClick={() => setActivePanelTab('reference')}
-            className={`py-2 px-2 rounded-lg text-[11px] font-label uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-1.5 sm:px-2 rounded-lg text-[10px] sm:text-[11px] font-label uppercase tracking-normal sm:tracking-wider font-bold transition-all flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 ${
               activePanelTab === 'reference'
                 ? 'bg-primary text-on-primary shadow'
                 : 'text-on-surface-variant hover:text-on-surface'

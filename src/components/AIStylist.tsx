@@ -1173,9 +1173,15 @@ export function AIStylist({
   return (
     <section id="ai-stylist" className="pt-20 pb-10 md:pt-24 md:pb-12 bg-surface relative overflow-hidden">
       <div className="container mx-auto px-4 sm:px-6 relative z-10 max-w-7xl">
-        {/* Clean, Practical 1-Row Header */}
-        <div className="flex flex-wrap items-center justify-between mb-5 gap-3">
-          <div>
+        {/* Clean, Practical 1-Row Header. En móvil va en columna
+            (título y subtítulo a ancho completo, botones debajo): en
+            fila, el bloque de texto competía con los botones y en la
+            demo incrustada (~400px) el subtítulo se cortaba a mitad de
+            palabra («…Elige cort…») sin scroll que lo revelara. En
+            columna el subtítulo siempre tiene la fila entera y se
+            parte en dos líneas completas. Desde sm vuelve la fila. */}
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between mb-5 gap-3">
+          <div className="min-w-0">
             <h1 className="serif-display text-2xl sm:text-3xl md:text-4xl text-on-surface leading-tight">
               Espejo Virtual <span className="italic text-primary">IA</span>
             </h1>
