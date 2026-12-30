@@ -271,7 +271,7 @@ export const SAMPLE_PORTRAITS = [
     id: 'sample-classic',
     name: 'Rostro Ovalado',
     subtitle: 'Cabello medio',
-    image: '/cortes_pelo/Corte_Clasico.jpg'
+    image: 'https://images.pexels.com/photos/3400560/pexels-photo-3400560.jpeg?auto=compress&cs=tinysrgb&w=900'
   },
   {
     id: 'sample-urban',
@@ -283,7 +283,7 @@ export const SAMPLE_PORTRAITS = [
     id: 'sample-beard',
     name: 'Rostro con Barba',
     subtitle: 'Barba densa',
-    image: '/cortes_barba/tres_dias.jpg'
+    image: 'https://images.pexels.com/photos/8758985/pexels-photo-8758985.jpeg?auto=compress&cs=tinysrgb&w=900'
   }
 ];
 
@@ -390,7 +390,7 @@ export const HAIRCUT_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a Modern Spanish Urban Mullet haircut. Clean tapered temples around the ears while keeping messy textured fringe on top and longer layered hair flowing down the back nape.',
     duration: 45,
     price: 17.90,
-    image: '/cortes_pelo/Corte_seta.jpg',
+    image: 'https://images.pexels.com/photos/17398833/pexels-photo-17398833.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'polvos-volumen',
     ageGroups: ['16-25', '26-39'],
     popularity: 'Top Malasaña',
@@ -428,7 +428,7 @@ export const HAIRCUT_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a timeless Spanish Old Money gentleman scissor-cut hairstyle. No shaved areas, medium-short sides neatly blended with scissors into a balanced, softly layered top with a refined natural finish.',
     duration: 40,
     price: 16.90,
-    image: '/cortes_pelo/Corte_Clasico.jpg',
+    image: 'https://images.pexels.com/photos/3400560/pexels-photo-3400560.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'cera-mate',
     ageGroups: ['26-39', '40-54', '55+'],
     popularity: 'Old Money Madrid',
@@ -466,7 +466,7 @@ export const HAIRCUT_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a crisp Buzz Cut with skin fade. Uniform ultra-short clipped hair (3-4mm) on top seamlessly faded to skin on the sides with a sharp, clean natural hairline.',
     duration: 20,
     price: 12.90,
-    image: '/cortes_pelo/corte_rapado.jpg',
+    image: 'https://images.pexels.com/photos/9522832/pexels-photo-9522832.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'aftershave-balm',
     ageGroups: ['16-25', '26-39', '40-54', '55+'],
     popularity: 'Práctico Madrid',
@@ -504,7 +504,7 @@ export const HAIRCUT_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a modern Pompadour haircut. Clean medium fade on the sides with generous swept-back frontal volume styled neatly upward and back with a refined semi-matte hold.',
     duration: 45,
     price: 18.90,
-    image: '/cortes_pelo/corte_pompadour.jpg',
+    image: 'https://images.pexels.com/photos/7460149/pexels-photo-7460149.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'pomada-fuerte',
     ageGroups: ['26-39', '40-54'],
     popularity: 'Clásico Madrid',
@@ -523,7 +523,7 @@ export const HAIRCUT_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a refined Undercut Slick Back hairstyle. Clean short sides with longer top hair combed smoothly straight back for a sharp, confident, polished silhouette.',
     duration: 40,
     price: 16.90,
-    image: '/cortes_pelo/corte_undercut.jpg',
+    image: 'https://images.pexels.com/photos/29613314/pexels-photo-29613314.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'pomada-fuerte',
     ageGroups: ['26-39', '40-54', '55+'],
     popularity: 'Clásico Madrid',
@@ -564,7 +564,7 @@ export const BEARD_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a sharp, neatly groomed 3-day Spanish designer stubble beard. Uniform short facial hair (3-4mm) with crisp razor-lined cheeks and a clean neckline that defines the jawline.',
     duration: 15,
     price: 9.00,
-    image: '/cortes_barba/tres_dias.jpg',
+    image: 'https://images.pexels.com/photos/8758985/pexels-photo-8758985.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'aftershave-balm',
     ageGroups: ['16-25', '26-39', '40-54', '55+'],
     popularity: '#1 Top Madrid',
@@ -602,7 +602,7 @@ export const BEARD_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a stylish modern Beardstache: a full, dense, neatly trimmed Chevron Mustache paired with short 2-day stubble on the jawline and cheeks.',
     duration: 20,
     price: 10.00,
-    image: '/cortes_barba/chevron.jpg',
+    image: 'https://images.pexels.com/photos/25742761/pexels-photo-25742761.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'peine-sandalo',
     ageGroups: ['16-25', '26-39', '40-54'],
     popularity: 'Tendencia Madrid',
@@ -640,7 +640,7 @@ export const BEARD_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a modern Van Dyke beard with faded cheeks. Prominent, neatly shaped mustache and chin beard (#3 length) blended with lighter, shorter tapered stubble (#1) on the cheeks to sharpen the cheekbones.',
     duration: 25,
     price: 14.00,
-    image: '/cortes_barba/van_dyke.jpg',
+    image: 'https://images.pexels.com/photos/17589638/pexels-photo-17589638.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'aceite-barba',
     ageGroups: ['26-39', '40-54'],
     popularity: 'Tendencia Madrid',
@@ -659,7 +659,7 @@ export const BEARD_STYLES: StyleOption[] = [
     aiPrompt: 'Make the person completely clean-shaven with zero beard, zero stubble, and zero mustache. Smooth, natural healthy skin on cheeks, upper lip, chin, and jawline while keeping the exact same face and hair.',
     duration: 25,
     price: 16.00,
-    image: '/cortes_barba/afeitado_clasico.jpg',
+    image: 'https://images.pexels.com/photos/12302334/pexels-photo-12302334.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'aftershave-balm',
     ageGroups: ['16-25', '26-39', '40-54', '55+'],
     popularity: 'Clásico Castizo',
@@ -678,7 +678,7 @@ export const BEARD_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a modern Goatee beard style. Neatly trimmed beard focused around the chin and connected cleanly to the mustache, with cheeks and side jawline completely clean-shaven.',
     duration: 20,
     price: 10.00,
-    image: '/cortes_barba/candado.jpg',
+    image: 'https://images.pexels.com/photos/7389375/pexels-photo-7389375.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'aftershave-balm',
     ageGroups: ['26-39', '40-54', '55+'],
     popularity: 'Clásico Madrid',
@@ -697,7 +697,7 @@ export const BEARD_STYLES: StyleOption[] = [
     aiPrompt: 'Apply a sophisticated Balbo Anchor beard style. Clean-shaven cheeks and no sideburns, featuring a trimmed floating mustache disconnected from a sculpted anchor-shaped chin and lower jaw beard.',
     duration: 25,
     price: 14.00,
-    image: '/cortes_barba/ancla.jpg',
+    image: 'https://images.pexels.com/photos/13604890/pexels-photo-13604890.jpeg?auto=compress&cs=tinysrgb&w=900',
     recommendedProductId: 'peine-sandalo',
     ageGroups: ['26-39', '40-54'],
     popularity: 'Solución Densidad',
@@ -767,7 +767,7 @@ export const COMBINED_STYLES = [
     description: 'Corte clásico español 100% a tijera y afeitado completo tradicional a toalla caliente.',
     duration: 60,
     price: 27.00,
-    image: '/cortes_pelo/Corte_Clasico.jpg',
+    image: 'https://images.pexels.com/photos/3400560/pexels-photo-3400560.jpeg?auto=compress&cs=tinysrgb&w=900',
     hairId: 'classic',
     beardId: 'beard-clean-shave'
   }
@@ -779,7 +779,7 @@ export const PRODUCTS = [
     name: 'Aceite para Barba Cítrico (Men Matter)',
     description: 'Aceite para barba con infusión cítrica. 30ml de cuidado premium para mantener el vello facial hidratado y con un aroma fresco.',
     price: 42,
-    image: '/boutique/men-matter-oil.jpg',
+    image: 'https://images.pexels.com/photos/3809176/pexels-photo-3809176.jpeg?auto=compress&cs=tinysrgb&w=900',
     category: 'Barba'
   },
   {
