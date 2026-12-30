@@ -16,6 +16,14 @@
 // /para-barberias y la del embed) conservan sus propias guardas
 // (min-w-0 + truncate, y flex-wrap donde hay nav a la derecha).
 //
+// Segunda pasada (30 dic, demo incrustada en el portfolio): a ~400px
+// de ancho útil el nombre entraba con cero holgura y el navegador
+// móvil lo truncaba («SALAMANCA C…», «RESERVA»); el nombre baja a
+// text-sm / tracking 0.07em en móvil y la fila respira menos (px-3,
+// gap-1.5, botones más compactos). La medición real en Chromium a
+// 360/400/443px (cabecera, subtítulo del espejo y pestañas del
+// panel) acompaña a la PR que introdujo estos valores.
+//
 // Ejecutar con: npx tsx scripts/verify-cabecera.ts
 
 import { readFileSync } from 'node:fs';
@@ -59,13 +67,13 @@ check(
   nameCls
 );
 check(
-  'el nombre reduce tamaño en móvil (text-base) y lo recupera en sm (sm:text-xl)',
-  nameCls.includes('text-base') && nameCls.includes('sm:text-xl'),
+  'el nombre reduce tamaño en móvil (text-sm) y lo recupera en sm (sm:text-xl)',
+  nameCls.includes('text-sm') && nameCls.includes('sm:text-xl'),
   nameCls
 );
 check(
   'el nombre reduce tracking en móvil y lo recupera en sm',
-  nameCls.includes('tracking-[0.12em]') && nameCls.includes('sm:tracking-[0.2em]'),
+  nameCls.includes('tracking-[0.07em]') && nameCls.includes('sm:tracking-[0.2em]'),
   nameCls
 );
 check(
