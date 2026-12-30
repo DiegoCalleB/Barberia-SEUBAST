@@ -719,7 +719,7 @@ export function AIStylist({
       }
     > = {
       'madrileno-taper': {
-        beforeImg: '/cortes_pelo/Corte_Clasico.jpg',
+        beforeImg: 'https://images.pexels.com/photos/3400560/pexels-photo-3400560.jpeg?auto=compress&cs=tinysrgb&w=900',
         afterImg: '/cortes_pelo/corte_taper.jpg',
         hairId: 'taper-fade',
         beardId: 'beard-short',
@@ -762,7 +762,7 @@ export function AIStylist({
         }
       },
       'salamanca-ejecutivo': {
-        beforeImg: '/cortes_pelo/Corte_Clasico.jpg',
+        beforeImg: 'https://images.pexels.com/photos/3400560/pexels-photo-3400560.jpeg?auto=compress&cs=tinysrgb&w=900',
         afterImg: '/cortes_pelo/corte_comb_over.jpg',
         hairId: 'side-part',
         beardId: 'beard-boxed',
